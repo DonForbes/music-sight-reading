@@ -1,6 +1,7 @@
 # Deploy with:  kubectl apply -k k8s/
-# Point the images at your registry, e.g.:
-#   cd k8s && kustomize edit set image sight-reading-backend=registry.example.com/sight-reading-backend:0.1.0
+# Images are built and pushed to ghcr.io by .github/workflows/images.yaml on every push to main.
+# Pin a specific build instead of :latest with, e.g.:
+#   cd k8s && kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: sight-reading
@@ -14,6 +15,8 @@ resources:
   - ingress.yaml
 images:
   - name: sight-reading-backend
-    newTag: 0.1.0
+    newName: ghcr.io/donforbes/music-sight-reading/sight-reading-backend
+    newTag: latest
   - name: sight-reading-ui
-    newTag: 0.1.0
+    newName: ghcr.io/donforbes/music-sight-reading/sight-reading-ui
+    newTag: latest

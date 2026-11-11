@@ -28,6 +28,9 @@ spec:
         app.kubernetes.io/name: backend
     spec:
       terminationGracePeriodSeconds: 30
+      # The GHCR packages are private; create this with the command in the README.
+      imagePullSecrets:
+        - name: ghcr-pull
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

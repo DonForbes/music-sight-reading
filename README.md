@@ -81,16 +81,17 @@ cd ui && pnpm lint && pnpm build
 
 ## Deploy to Kubernetes
 
-1. Build the two images and push them to your registry:
-   ```bash
-   docker build -t <registry>/sight-reading-backend:0.1.0 backend
-   docker build -t <registry>/sight-reading-ui:0.1.0 ui
-   ```
-2. Point kustomize at those images:
+1. Images are built by GitHub Actions (`.github/workflows/images.yaml`) on every push to `main` and pushed to GHCR as `ghcr.io/donforbes/music-sight-reading/sight-reading-{backend,ui}`, tagged `latest` and `sha-<short commit>`. A `v1.2.3` git tag also publishes `1.2.3`. `k8s/kustomization.yaml` deploys `latest`; pin a build with:
    ```bash
    cd k8s
-   kustomize edit set image sight-reading-backend=<registry>/sight-reading-backend:0.1.0
-   kustomize edit set image sight-reading-ui=<registry>/sight-reading-ui:0.1.0
+   kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
+   kustomize edit set image sight-reading-ui=ghcr.io/donforbes/music-sight-reading/sight-reading-ui:sha-abc1234
+   ```
+2. The packages are private, so give the cluster a pull secret, using a personal access token with `read:packages`:
+   ```bash
+   kubectl create namespace sight-reading
+   kubectl -n sight-reading create secret docker-registry ghcr-pull \
+     --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
    ```
 3. Set `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` in `k8s/backend.yaml`. For Temporal Cloud or another secured cluster, create the optional credentials secret:
    ```bash
