@@ -1,0 +1,77 @@
+# Local stack: backend (worker & REST API) + UI, plus an optional Temporal dev server.
+#   docker compose --profile local-temporal up   # also start the Temporal dev server
+#   TEMPORAL_PROFILE=cloud docker compose up      # use an existing Temporal service instead
+# The backend's Temporal connection and credentials come from temporal.toml (see that file).
+# Open http://localhost:8080 for the app and http://localhost:8233 for the Temporal Web UI.
+name: sight-reading
+
+services:
+  temporal:
+    image: temporalio/temporal:1.10.0
+    profiles: [local-temporal]
+    command:
+      - server
+      - start-dev
+      - --ip=0.0.0.0
+      - --ui-ip=0.0.0.0
+      # Persist workflow state across restarts; the workflows are the only data store.
+      - --db-filename=/home/temporal/temporal.db
+    ports:
+      # Host ports are overridable in case another Temporal server is already running locally.
+      - "${TEMPORAL_PORT:-7233}:7233" # gRPC, so a host-side worker can use this server during development
+      - "${TEMPORAL_UI_PORT:-8233}:8233" # Temporal Web UI
+    volumes:
+      # Mounted on the (temporal-owned) home dir so the non-root server can write to it.
+      - temporal-data:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "localhost:7233"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+
+  backend:
+    build: ./backend
+    image: sight-reading-backend:0.1.0
+    restart: on-failure
+    environment:
+      # Connection and auth come from the mounted temporal.toml; the TEMPORAL_* variables
+      # below are passed through from .env only when set, and override the file.
+      TEMPORAL_CONFIG_FILE: /run/config/temporal.toml
+      TEMPORAL_PROFILE: ${TEMPORAL_PROFILE:-local}
+      TEMPORAL_ADDRESS:
+      TEMPORAL_NAMESPACE:
+      TEMPORAL_API_KEY:
+      TASK_QUEUE: sight-reading
+    volumes:
+      - ${TEMPORAL_CONFIG:-./temporal.toml}:/run/config/temporal.toml:ro
+    expose:
+      - "8000"
+    depends_on:
+      temporal:
+        condition: service_healthy
+        required: false # only waited for when the local-temporal profile is enabled
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/api/healthz"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+
+  ui:
+    build: ./ui
+    image: sight-reading-ui:0.1.0
+    restart: on-failure
+    environment:
+      API_UPSTREAM: backend:8000
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  temporal-data:

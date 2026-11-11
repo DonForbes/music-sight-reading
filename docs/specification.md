@@ -40,7 +40,21 @@ There is are buttons available to allow the user to return to start or to review
 |Scope               |Bass+treble.     | Bass - GtoC, Treble- C to F, GreatOctave, Small Octave, One-lined Octave, Two Lined Octave, all - 4 octaves|
 | Include sharps     | false |
 | Include flats      | false |
+| Questions time out | 300 | 180 | 1000|
+| History Retention | 30 | 1 | 90 |
+| Mode | System default | System default, Light, Dark |
+
+The Mode setting controls whether the app is displayed with a light or dark colour scheme; "System default" follows the operating system's preference. It is a per-device display preference, so it is stored in the browser rather than in the user's workflow.
+
 
 
 
 # Backend processing
+The backend of this application is based on Temporal workflows.  When a user initially "logs on" the app will send an update with start to start the workflow, using their name as the unique workflow id.  If the workflow already exists then this will return the settings they have selected.  If it is a new workflow then the settings are set using the defaults and these are returned.
+When the user selectes to play the game the workflow will return a series of notes to select, the number being determined by the number of questions.  As the user answers questions the app will send a message to provide the success or fail result and the time it took from the display of the image with the notes to the time the user selected the note to show.  Once the final question is responded to the workflow will calculate the accuracy of the user in this test and the average time it took to complete the questions.  If the user does not respond to a question in 5 minutes (Configurable) then the workflow will automatically set that test as complete, calculate the accuracy and average time for the questions that were answered.  If only 1 question was answered then throw away the results for this test.
+
+At any point the user can request to see the historical results, when this query comes in return the summarised data showing the test date/time, accuracy and average time for all the tests that are on record.
+
+If the user does not interact with the workflow for the duration of he history retention then the workflow can be closed.  Every time the user interacts with the workflow for the running of a test this timer is reset to continue.  This means a users workflow can last for many months/years and so the continue as new feature will have to be available.  When the workflow is suggested to continue-as-new then summarise the tests, initially on a daily basis and if the data/result set is approaching 2Mb then summarise it to weekly averages.  Ensure the settings are copied into the new workflow on continue-as-new.
+
+ß

@@ -1,0 +1,196 @@
+"""Data models shared by the workflow and the REST API.
+
+Everything here travels through Temporal payloads (via the Pydantic data
+converter) and is also returned as JSON by the REST API, so field names are
+serialised in camelCase for the TypeScript UI.
+"""
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class Scope(StrEnum):
+    BASS_TREBLE = "bass_treble"
+    BASS = "bass"
+    TREBLE = "treble"
+    GREAT_OCTAVE = "great_octave"
+    SMALL_OCTAVE = "small_octave"
+    ONE_LINED_OCTAVE = "one_lined_octave"
+    TWO_LINED_OCTAVE = "two_lined_octave"
+    ALL = "all"
+
+
+Letter = Literal["A", "B", "C", "D", "E", "F", "G"]
+Accidental = Literal["natural", "sharp", "flat"]
+Clef = Literal["treble", "bass"]
+
+
+class Settings(ApiModel):
+    num_questions: int = Field(default=10, ge=3, le=20)
+    scope: Scope = Scope.BASS_TREBLE
+    include_sharps: bool = False
+    include_flats: bool = False
+    question_timeout_seconds: int = Field(default=300, ge=180, le=1000)
+    history_retention_days: int = Field(default=30, ge=1, le=90)
+
+
+class Note(ApiModel):
+    letter: Letter
+    accidental: Accidental = "natural"
+    octave: int  # scientific pitch notation: middle C is C4
+    clef: Clef
+
+
+class Answer(ApiModel):
+    letter: Letter
+    accidental: Accidental = "natural"
+
+
+class AnsweredQuestion(ApiModel):
+    index: int
+    note: Note
+    answer: Answer
+    correct: bool
+    elapsed_ms: int
+
+
+class ActiveTest(ApiModel):
+    test_id: str
+    started_at: datetime
+    notes: list[Note]
+    answers: list[AnsweredQuestion] = []
+
+
+class TestOutcome(StrEnum):
+    COMPLETED = "completed"
+    TIMED_OUT = "timed_out"
+    ABANDONED = "abandoned"
+
+
+class TestResult(ApiModel):
+    test_id: str
+    started_at: datetime
+    completed_at: datetime
+    outcome: TestOutcome
+    total_questions: int
+    questions: list[AnsweredQuestion]
+    accuracy: float  # 0..1 over the answered questions
+    average_time_ms: float
+    recorded: bool  # False when the test was discarded (one answer or fewer)
+
+
+class Granularity(StrEnum):
+    TEST = "test"
+    DAY = "day"
+    WEEK = "week"
+
+
+class HistoryEntry(ApiModel):
+    """A single test, or a day/week of tests rolled up on continue-as-new.
+
+    Raw counts are kept rather than averages so entries can be re-aggregated
+    without losing precision.
+    """
+
+    period_start: datetime
+    granularity: Granularity
+    tests: int
+    questions_answered: int
+    correct: int
+    total_time_ms: int
+
+    @property
+    def accuracy(self) -> float:
+        return self.correct / self.questions_answered if self.questions_answered else 0.0
+
+    @property
+    def average_time_ms(self) -> float:
+        return self.total_time_ms / self.questions_answered if self.questions_answered else 0.0
+
+
+class HistoryPoint(ApiModel):
+    period_start: datetime
+    granularity: Granularity
+    tests: int
+    questions_answered: int
+    accuracy: float
+    average_time_ms: float
+
+
+class UserState(ApiModel):
+    """Everything the workflow needs to carry across continue-as-new."""
+
+    user_name: str
+    settings: Settings = Settings()
+    history: list[HistoryEntry] = []
+    active_test: ActiveTest | None = None
+    last_test_result: TestResult | None = None
+    last_login_at: datetime | None = None
+    last_activity_at: datetime | None = None
+    tests_started: int = 0
+
+
+class UserWorkflowInput(ApiModel):
+    user_name: str
+    state: UserState | None = None
+    # Test hook: force continue-as-new once history reaches this many events.
+    continue_as_new_after_events: int | None = None
+
+
+class LoginRequest(ApiModel):
+    user_name: str
+
+
+class LoginResult(ApiModel):
+    user_id: str
+    user_name: str
+    settings: Settings
+    returning_user: bool
+    last_seen_at: datetime | None
+    has_history: bool
+
+
+class TestQuestion(ApiModel):
+    index: int
+    note: Note
+
+
+class TestSession(ApiModel):
+    test_id: str
+    started_at: datetime
+    question_timeout_seconds: int
+    include_sharps: bool
+    include_flats: bool
+    questions: list[TestQuestion]
+
+
+class SubmitAnswerRequest(ApiModel):
+    test_id: str
+    question_index: int
+    answer: Answer
+    elapsed_ms: int = Field(ge=0)
+
+
+class AnswerResult(ApiModel):
+    question_index: int
+    correct: bool
+    correct_answer: Answer
+    test_complete: bool
+    result: TestResult | None = None
+
+
+class AbandonTestRequest(ApiModel):
+    test_id: str
+
+
+class HistoryResponse(ApiModel):
+    user_name: str
+    points: list[HistoryPoint]

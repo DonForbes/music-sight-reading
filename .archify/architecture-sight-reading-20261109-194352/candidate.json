@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Music Sight Reading – Architecture",
+    "output": "docs/architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    { "id": "browser", "type": "external", "label": "Student's browser", "sublabel": "React UI · mobile/desktop", "pos": [40, 60], "size": [150, 64] },
+    { "id": "ingress", "type": "cloud", "label": "Traefik Ingress", "sublabel": "nginx proxy in Compose", "pos": [270, 60], "size": [150, 64] },
+    { "id": "ui", "type": "frontend", "label": "UI container", "sublabel": "nginx + React build", "pos": [270, 240], "size": [150, 64] },
+    { "id": "api", "type": "backend", "label": "REST API", "sublabel": "FastAPI :8000", "pos": [510, 60], "size": [150, 64] },
+    { "id": "worker", "type": "backend", "label": "Temporal worker", "sublabel": "same process as API", "pos": [510, 240], "size": [150, 64] },
+    { "id": "userwf", "type": "database", "label": "UserWorkflow", "sublabel": "1 per user · no database", "pos": [510, 400], "size": [150, 64], "tag": "settings + history" },
+    { "id": "temporal", "type": "messagebus", "label": "Temporal Server", "sublabel": "dev server or Cloud", "pos": [820, 60], "size": [150, 64], "tag": "durable event history" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Backend container (Python)", "wraps": ["api", "worker", "userwf"] }
+  ],
+  "connections": [
+    { "id": "browse", "from": "browser", "to": "ingress", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "static", "from": "ingress", "to": "ui", "label": "/ static files" },
+    { "id": "rest", "from": "ingress", "to": "api", "label": "/api REST", "variant": "emphasis" },
+    { "id": "client-calls", "from": "api", "to": "temporal", "label": "updates / queries", "variant": "emphasis" },
+    { "id": "poll", "from": "temporal", "to": "worker", "label": "task queue sight-reading", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
+    { "id": "hosts", "from": "worker", "to": "userwf", "label": "executes" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "REST → workflow", "items": [
+      "POST /api/login: update-with-start (USE_EXISTING), id sight-reading-<name>",
+      "start_test, submit_answer, abandon_test, update_settings: workflow updates",
+      "get_history, get_settings: queries"
+    ] },
+    { "dot": "emerald", "title": "Inside UserWorkflow", "items": [
+      "Notes picked with workflow.random() so replays are deterministic",
+      "One timer: question time-out during a test, else history retention",
+      "Retention expiry with no test running completes the workflow"
+    ] },
+    { "dot": "violet", "title": "Long-lived history", "items": [
+      "Continue-as-new when Temporal suggests it",
+      "Tests rolled up to daily, then weekly if near 2 MB",
+      "Settings and any active test carried into the new run"
+    ] },
+    { "dot": "amber", "title": "Deployment", "items": [
+      "Compose: Temporal dev server with SQLite volume, UI nginx proxies /api",
+      "Kubernetes: Traefik Ingress routes / and /api; Temporal is external"
+    ] }
+  ]
+}

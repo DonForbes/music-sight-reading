@@ -1,0 +1,19 @@
+# Deploy with:  kubectl apply -k k8s/
+# Point the images at your registry, e.g.:
+#   cd k8s && kustomize edit set image sight-reading-backend=registry.example.com/sight-reading-backend:0.1.0
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sight-reading
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: sight-reading
+resources:
+  - namespace.yaml
+  - backend.yaml
+  - ui.yaml
+  - ingress.yaml
+images:
+  - name: sight-reading-backend
+    newTag: 0.1.0
+  - name: sight-reading-ui
+    newTag: 0.1.0

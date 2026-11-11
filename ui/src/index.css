@@ -1,0 +1,569 @@
+/* Colours are light-dark(light, dark) pairs. The Mode setting pins color-scheme through
+   data-theme on <html>; without it the operating system's preference decides. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f7, #0d0d0d);
+  --surface: light-dark(#fcfcfb, #1a1a19);
+  --paper: light-dark(#ffffff, #f0efec);
+  --text-primary: light-dark(#0b0b0b, #f0efec);
+  --text-secondary: light-dark(#52514e, #c3c2b7);
+  --text-muted: #898781;
+  --grid: light-dark(#e1e0d9, #2c2c2a);
+  --axis: light-dark(#c3c2b7, #383835);
+  --border: light-dark(rgba(11, 11, 11, 0.1), rgba(255, 255, 255, 0.1));
+  --accent: light-dark(#2a78d6, #3987e5);
+  --accent-ink: #ffffff;
+  --series-1: light-dark(#2a78d6, #3987e5);
+  --good: #0ca30c;
+  --good-text: light-dark(#006300, #0ca30c);
+  --bad: light-dark(#d03b3b, #e66767);
+  --nav-bg: light-dark(#2e2a6b, #221e52);
+  --nav-ink: #ffffff;
+  --nav-ink-muted: #cfcbf5;
+  --radius: 10px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--page);
+  -webkit-text-size-adjust: 100%;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.2;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  min-height: 44px;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+svg:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+button.secondary {
+  background: var(--surface);
+}
+
+button.big {
+  font-size: 1.15rem;
+  padding: 1rem;
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 0.25rem;
+  min-height: auto;
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+
+/* Raised look for the main buttons: a lit top edge, a darker bottom edge and a drop shadow
+   that collapses when pressed. Header icons and text links stay flat. */
+button.primary,
+button.secondary,
+.answer {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.18),
+    0 2px 4px rgba(0, 0, 0, 0.25);
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
+}
+
+button.primary:not(:disabled):active,
+button.secondary:not(:disabled):active,
+.answer:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+input,
+select {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--axis);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-height: 44px;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+.center {
+  text-align: center;
+}
+
+.error {
+  color: var(--bad);
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.row.end {
+  justify-content: flex-end;
+}
+
+/* ----- layout ----- */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--nav-bg);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.header .title {
+  border: none;
+  background: none;
+  color: var(--nav-ink);
+  padding: 0.25rem 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header .icon {
+  border: none;
+  background: none;
+  padding: 0.5rem;
+  min-width: 44px;
+  color: var(--nav-ink-muted);
+}
+
+.header .icon:hover {
+  color: var(--nav-ink);
+}
+
+/* The accent-blue focus ring is hard to see on the indigo bar. */
+.header button:focus-visible {
+  outline-color: var(--nav-ink);
+}
+
+.content,
+.login {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.login {
+  padding-top: 15vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.banner {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-bottom: 2px solid var(--bad);
+  text-align: center;
+}
+
+.home {
+  padding-top: 2rem;
+}
+
+/* ----- game ----- */
+
+.game {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.game-status {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary);
+}
+
+.stopwatch {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Notation is always drawn black on white, like a printed page. */
+.paper {
+  background: var(--paper);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  padding: 0.5rem;
+}
+
+.grand-staff {
+  display: flex;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.feedback {
+  min-height: 1.5em;
+  margin: 0;
+  text-align: center;
+  font-weight: 600;
+}
+
+.feedback.good {
+  color: var(--good-text);
+}
+
+.feedback.bad {
+  color: var(--bad);
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.4rem;
+}
+
+.answer {
+  padding: 0.5rem 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  min-height: 52px;
+}
+
+.answer sup {
+  font-size: 0.75em;
+}
+
+.answer.is-correct {
+  background: var(--good);
+  color: #ffffff;
+  opacity: 1;
+}
+
+.answer.is-wrong {
+  background: var(--bad);
+  color: #ffffff;
+  opacity: 1;
+}
+
+/* ----- results & history ----- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.tile-label {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.tile-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+table.data th,
+table.data td {
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid var(--grid);
+}
+
+table.data th {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+table.data .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.mark.good {
+  color: var(--good-text);
+}
+
+.mark.bad {
+  color: var(--bad);
+}
+
+/* ----- charts ----- */
+
+.chart {
+  margin: 0;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.chart figcaption {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.chart-body {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.chart svg {
+  display: block;
+}
+
+.chart .grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+
+.chart .axis {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+
+.chart .tick {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart .series-line {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart .series-dot {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart .end-label {
+  fill: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chart .crosshair {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.chart .tooltip {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.chart .tooltip strong {
+  color: var(--text-primary);
+  font-size: 0.95rem;
+}
+
+/* ----- settings dialog ----- */
+
+dialog.settings {
+  width: min(440px, calc(100vw - 2rem));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: 1.25rem;
+}
+
+dialog.settings::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+
+.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: auto;
+}
+
+/* Mode picker: radio buttons shown as a segmented control. */
+.segmented {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.segmented legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+}
+
+.segmented-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--axis);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented-options label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.4rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.segmented-options label + label {
+  border-left: 1px solid var(--axis);
+}
+
+.segmented-options input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.segmented-options label:has(input:checked) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.segmented-options label:has(input:focus-visible) {
+  outline: 3px solid var(--text-primary);
+  outline-offset: -3px;
+}

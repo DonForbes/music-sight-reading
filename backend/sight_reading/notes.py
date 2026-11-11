@@ -1,0 +1,85 @@
+"""Pure note-picking logic, deterministic for a given random source.
+
+The workflow passes in ``workflow.random()`` so the same notes are produced
+when the workflow is replayed.
+"""
+
+from random import Random
+
+from .models import Accidental, Answer, Clef, Note, Scope, Settings
+
+LETTERS = ("C", "D", "E", "F", "G", "A", "B")
+
+# Spellings that are theoretically valid but confusing for beginners.
+EXCLUDED_SPELLINGS = {("E", "sharp"), ("B", "sharp"), ("C", "flat"), ("F", "flat")}
+
+
+def _diatonic(letter: str, octave: int) -> int:
+    return octave * 7 + LETTERS.index(letter)
+
+
+def _span(low: str, high: str, clef: Clef | None = None) -> list[tuple[str, int, Clef]]:
+    """Natural notes from ``low`` to ``high`` inclusive, e.g. ``_span("G2", "C4")``."""
+    start = _diatonic(low[0], int(low[1:]))
+    end = _diatonic(high[0], int(high[1:]))
+    middle_c = _diatonic("C", 4)
+    return [
+        (LETTERS[n % 7], n // 7, clef or ("bass" if n < middle_c else "treble"))
+        for n in range(start, end + 1)
+    ]
+
+
+# Bass "G to C" covers the bass stave (bottom line G2 up to middle C); treble
+# "C to F" covers middle C up to the top line F5. Octave names follow the
+# Helmholtz convention: great = C2, small = C3, one-lined = C4, two-lined = C5.
+SCOPE_RANGES: dict[Scope, list[tuple[str, int, Clef]]] = {
+    Scope.BASS: _span("G2", "C4", "bass"),
+    Scope.TREBLE: _span("C4", "F5", "treble"),
+    Scope.BASS_TREBLE: _span("G2", "C4", "bass") + _span("C4", "F5", "treble"),
+    Scope.GREAT_OCTAVE: _span("C2", "B2"),
+    Scope.SMALL_OCTAVE: _span("C3", "B3"),
+    Scope.ONE_LINED_OCTAVE: _span("C4", "B4"),
+    Scope.TWO_LINED_OCTAVE: _span("C5", "B5"),
+    Scope.ALL: _span("C2", "B5"),
+}
+
+
+def allowed_accidentals(settings: Settings) -> list[Accidental]:
+    accidentals: list[Accidental] = ["natural"]
+    if settings.include_sharps:
+        accidentals.append("sharp")
+    if settings.include_flats:
+        accidentals.append("flat")
+    return accidentals
+
+
+def pick_notes(settings: Settings, rng: Random) -> list[Note]:
+    """Pick ``settings.num_questions`` notes, dealt like a shuffled deck.
+
+    Every candidate is shown once before any is repeated; when the deck runs
+    out it is reshuffled for another pass. The same note never appears twice
+    in a row, including across passes.
+    """
+    candidates = [
+        Note(letter=letter, octave=octave, clef=clef, accidental=accidental)
+        for letter, octave, clef in SCOPE_RANGES[settings.scope]
+        for accidental in allowed_accidentals(settings)
+        if (letter, accidental) not in EXCLUDED_SPELLINGS
+    ]
+    notes: list[Note] = []
+    while len(notes) < settings.num_questions:
+        deck = candidates.copy()
+        rng.shuffle(deck)
+        if notes and deck[0] == notes[-1]:
+            swap = rng.randrange(1, len(deck))
+            deck[0], deck[swap] = deck[swap], deck[0]
+        notes.extend(deck)
+    return notes[: settings.num_questions]
+
+
+def answer_for(note: Note) -> Answer:
+    return Answer(letter=note.letter, accidental=note.accidental)
+
+
+def is_correct(note: Note, answer: Answer) -> bool:
+    return answer == answer_for(note)

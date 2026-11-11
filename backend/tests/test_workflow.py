@@ -1,0 +1,185 @@
+import uuid
+from collections.abc import AsyncIterator
+from datetime import timedelta
+
+import pytest
+from temporalio.client import (
+    Client,
+    WithStartWorkflowOperation,
+    WorkflowExecutionStatus,
+    WorkflowHandle,
+    WorkflowUpdateFailedError,
+)
+from temporalio.common import WorkflowIDConflictPolicy
+from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer
+
+from sight_reading.models import (
+    AbandonTestRequest,
+    Answer,
+    Granularity,
+    LoginRequest,
+    LoginResult,
+    Scope,
+    Settings,
+    SubmitAnswerRequest,
+    UserWorkflowInput,
+)
+from sight_reading.notes import answer_for
+from sight_reading.temporal import create_worker
+from sight_reading.workflows import UserWorkflow
+
+
+@pytest.fixture
+async def env() -> AsyncIterator[WorkflowEnvironment]:
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        yield env
+
+
+TASK_QUEUE = f"test-{uuid.uuid4()}"
+
+
+@pytest.fixture
+async def client(env: WorkflowEnvironment) -> AsyncIterator[Client]:
+    async with create_worker(env.client, task_queue=TASK_QUEUE):
+        yield env.client
+
+
+async def login(
+    client: Client, name: str, continue_as_new_after_events: int | None = None
+) -> tuple[LoginResult, WorkflowHandle]:
+    start = WithStartWorkflowOperation(
+        UserWorkflow.run,
+        UserWorkflowInput(user_name=name, continue_as_new_after_events=continue_as_new_after_events),
+        id=f"user-{name}",
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        task_queue=TASK_QUEUE,
+    )
+    result = await client.execute_update_with_start_workflow(
+        UserWorkflow.login, LoginRequest(user_name=name), start_workflow_operation=start
+    )
+    return result, client.get_workflow_handle_for(UserWorkflow.run, f"user-{name}")
+
+
+async def answer(handle: WorkflowHandle, test_id: str, index: int, ans: Answer, elapsed_ms: int = 1500):
+    return await handle.execute_update(
+        UserWorkflow.submit_answer,
+        SubmitAnswerRequest(test_id=test_id, question_index=index, answer=ans, elapsed_ms=elapsed_ms),
+    )
+
+
+async def test_login_creates_then_reuses_workflow(client: Client) -> None:
+    first, handle = await login(client, "ada")
+    assert first.settings == Settings()
+    assert not first.returning_user
+    assert not first.has_history
+
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=5, include_flats=True))
+    second, _ = await login(client, "ada")
+    assert second.returning_user
+    assert second.settings.num_questions == 5
+    assert second.settings.include_flats
+
+
+async def test_complete_test_is_recorded(client: Client) -> None:
+    _, handle = await login(client, "bach")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=4, scope=Scope.ALL))
+    session = await handle.execute_update(UserWorkflow.start_test)
+    assert len(session.questions) == 4
+
+    wrong = Answer(letter="B" if session.questions[0].note.letter != "B" else "C")
+    first = await answer(handle, session.test_id, 0, wrong, elapsed_ms=1000)
+    assert not first.correct
+    assert first.correct_answer == answer_for(session.questions[0].note)
+
+    for q in session.questions[1:]:
+        result = await answer(handle, session.test_id, q.index, answer_for(q.note), elapsed_ms=3000)
+    assert result.test_complete and result.result is not None
+    assert result.result.recorded
+    assert result.result.accuracy == 0.75
+    assert result.result.average_time_ms == 2500
+
+    history = await handle.query(UserWorkflow.get_history)
+    assert len(history.points) == 1
+    assert history.points[0].accuracy == 0.75
+
+
+async def test_out_of_order_answer_is_rejected(client: Client) -> None:
+    _, handle = await login(client, "chopin")
+    session = await handle.execute_update(UserWorkflow.start_test)
+    with pytest.raises(WorkflowUpdateFailedError):
+        await answer(handle, session.test_id, 1, answer_for(session.questions[1].note))
+    with pytest.raises(WorkflowUpdateFailedError):
+        await answer(handle, "test-999", 0, answer_for(session.questions[0].note))
+
+
+async def test_timeout_with_one_answer_discards_test(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "debussy")
+    session = await handle.execute_update(UserWorkflow.start_test)
+    await answer(handle, session.test_id, 0, answer_for(session.questions[0].note))
+
+    await env.sleep(timedelta(seconds=Settings().question_timeout_seconds + 10))
+    assert await handle.query(UserWorkflow.get_active_test) is None
+    assert (await handle.query(UserWorkflow.get_history)).points == []
+
+
+async def test_timeout_with_two_answers_records_partial_test(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "elgar")
+    session = await handle.execute_update(UserWorkflow.start_test)
+    await answer(handle, session.test_id, 0, answer_for(session.questions[0].note), elapsed_ms=1000)
+    await answer(handle, session.test_id, 1, Answer(letter="A", accidental="sharp"), elapsed_ms=3000)
+
+    await env.sleep(timedelta(seconds=Settings().question_timeout_seconds + 10))
+    assert await handle.query(UserWorkflow.get_active_test) is None
+    [point] = (await handle.query(UserWorkflow.get_history)).points
+    assert point.questions_answered == 2
+    assert point.accuracy == 0.5
+    assert point.average_time_ms == 2000
+
+
+async def test_abandon_test(client: Client) -> None:
+    _, handle = await login(client, "faure")
+    session = await handle.execute_update(UserWorkflow.start_test)
+    result = await handle.execute_update(UserWorkflow.abandon_test, AbandonTestRequest(test_id=session.test_id))
+    assert not result.recorded
+    assert await handle.query(UserWorkflow.get_active_test) is None
+
+
+async def test_workflow_closes_after_history_retention(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "grieg")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(history_retention_days=1))
+    await env.sleep(timedelta(days=1, minutes=1))
+    await handle.result()
+    assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
+
+
+async def test_continue_as_new_keeps_settings_and_summarises(client: Client) -> None:
+    _, handle = await login(client, "holst", continue_as_new_after_events=40)
+    settings = Settings(num_questions=3, include_sharps=True, history_retention_days=60)
+    await handle.execute_update(UserWorkflow.update_settings, settings)
+
+    first_run = (await handle.describe()).run_id
+    for _ in range(4):
+        session = await handle.execute_update(UserWorkflow.start_test)
+        for q in session.questions:
+            await answer(handle, session.test_id, q.index, answer_for(q.note))
+
+    latest = client.get_workflow_handle_for(UserWorkflow.run, handle.id)
+    assert (await latest.describe()).run_id != first_run
+    assert await latest.query(UserWorkflow.get_settings) == settings
+    history = await latest.query(UserWorkflow.get_history)
+    assert sum(p.tests for p in history.points) == 4
+    assert any(p.granularity == Granularity.DAY for p in history.points)
+
+
+async def test_history_replays_deterministically(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "ives")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(include_sharps=True, include_flats=True))
+    session = await handle.execute_update(UserWorkflow.start_test)
+    for q in session.questions[:3]:
+        await answer(handle, session.test_id, q.index, answer_for(q.note))
+    await env.sleep(timedelta(seconds=Settings().question_timeout_seconds + 10))
+
+    replayer = Replayer(workflows=[UserWorkflow], data_converter=pydantic_data_converter)
+    await replayer.replay_workflow(await handle.fetch_history())

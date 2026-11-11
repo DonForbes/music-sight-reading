@@ -1,0 +1,9 @@
+# A single-pod Temporal dev server for trying the app on a cluster without a real Temporal
+# deployment. NOT for production: use self-hosted Temporal (Helm chart) or Temporal Cloud.
+#   kubectl apply -k k8s/optional/temporal-dev
+# then set TEMPORAL_ADDRESS in k8s/backend.yaml to temporal-dev.sight-reading.svc.cluster.local:7233
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sight-reading
+resources:
+  - temporal-dev.yaml

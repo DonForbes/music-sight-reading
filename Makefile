@@ -1,0 +1,78 @@
+# Build, test and run the sight-reading trainer from source. Run `make` for the target list.
+#   make up                     # rebuild images and start the stack with a local Temporal dev server
+#   make up LOCAL_TEMPORAL=0    # use the Temporal service from temporal.toml / .env instead
+
+# 1 = also run the Temporal dev server from compose.yaml (the local-temporal profile).
+LOCAL_TEMPORAL ?= 1
+# Dev server address used by `make dev-backend`.
+TEMPORAL_ADDRESS ?= localhost:7233
+
+ifeq ($(LOCAL_TEMPORAL),1)
+COMPOSE := docker compose --profile local-temporal
+else
+COMPOSE := docker compose
+endif
+
+.DEFAULT_GOAL := help
+.PHONY: help install build test check lint images up down logs ps \
+	dev-temporal dev-backend dev-ui clean reset
+
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+## Host build
+
+install: ## Install backend (uv) and UI (pnpm) dependencies
+	cd backend && uv sync
+	cd ui && pnpm install --frozen-lockfile
+
+build: install ## Build the backend environment and the UI bundle (ui/dist)
+	cd ui && pnpm build
+
+lint: install ## Lint the UI
+	cd ui && pnpm lint
+
+test: install ## Run backend tests, then lint and type-check/build the UI
+	cd backend && uv run pytest
+	cd ui && pnpm lint && pnpm build
+
+check: test ## Alias for test
+
+## Docker Compose
+
+images: ## Rebuild the backend and UI images from source
+	$(COMPOSE) build
+
+up: ## Rebuild from source and start the stack (waits until healthy)
+	$(COMPOSE) up -d --build --wait
+
+down: ## Stop the stack (keeps the Temporal data volume)
+	$(COMPOSE) down
+
+logs: ## Follow the stack's logs
+	$(COMPOSE) logs -f
+
+ps: ## Show the stack's containers
+	$(COMPOSE) ps
+
+## Hot-reload development (run each in its own terminal)
+
+dev-temporal: ## Start only the Temporal dev server in Docker
+	docker compose --profile local-temporal up -d --wait temporal
+
+dev-backend: ## Run the API and worker with auto-reload on :8000
+	cd backend && uv sync && \
+		TEMPORAL_ADDRESS=$(TEMPORAL_ADDRESS) uv run uvicorn sight_reading.api:app --reload --port 8000
+
+dev-ui: ## Run the Vite dev server on :5173 (proxies /api to :8000)
+	cd ui && pnpm install --frozen-lockfile && pnpm dev
+
+## Cleanup
+
+clean: ## Remove build output and caches
+	rm -rf ui/dist ui/*.tsbuildinfo backend/.pytest_cache
+	find backend -path backend/.venv -prune -o -name __pycache__ -type d -exec rm -rf {} +
+
+reset: ## Stop the stack AND delete the Temporal volume (wipes all user data)
+	docker compose --profile local-temporal down -v

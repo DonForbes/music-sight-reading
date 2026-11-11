@@ -1,0 +1,29 @@
+# Temporal client configuration for the backend (Temporal SDK environment configuration).
+# Compose mounts this file into the backend and selects a profile with TEMPORAL_PROFILE
+# (default "local"). Keep credentials out of the repository: put them in a file elsewhere,
+# e.g. ~/.config/temporalio/temporal.toml, and run with TEMPORAL_CONFIG=<that path>.
+# File paths in a profile are read inside the container; prefer the *_data keys for certs.
+
+# The dev server started by `docker compose --profile local-temporal up`.
+[profile.local]
+address = "temporal:7233"
+namespace = "default"
+
+# Temporal Cloud with an API key (TLS is enabled automatically).
+# Values come from TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE and TEMPORAL_API_KEY (set in .env),
+# which override the profile; they could also be set here, e.g.
+#   address = "<region>.<cloud_provider>.api.temporal.io:7233"
+#   namespace = "<namespace>.<account>"
+[profile.cloud]
+
+# Temporal Cloud or a self-hosted cluster with mTLS.
+# [profile.mtls]
+# address = "<namespace>.<account>.tmprl.cloud:7233"
+# namespace = "<namespace>.<account>"
+# [profile.mtls.tls]
+# client_cert_data = """-----BEGIN CERTIFICATE-----
+# ...
+# -----END CERTIFICATE-----"""
+# client_key_data = """-----BEGIN PRIVATE KEY-----
+# ...
+# -----END PRIVATE KEY-----"""

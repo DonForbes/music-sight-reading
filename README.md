@@ -1,0 +1,155 @@
+# Music Sight Reading
+
+A sight-reading trainer for music students: a note is drawn on the grand staff, the student names it, and every answer is timed. Results are kept over time so accuracy and speed can be charted.
+
+All data lives in [Temporal](https://temporal.io) workflows: one long-running workflow per user. There is no database.
+
+See [docs/specification.md](docs/specification.md) for the requirements and [docs/architecture.html](docs/architecture.html) for an interactive architecture diagram.
+
+## Components
+
+| Path           | What it is                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/`     | Python 3.13 service: the Temporal worker and a FastAPI REST API in one process. All Temporal calls happen here.                                                           |
+| `ui/`          | React + TypeScript (Vite) single-page app, served by unprivileged nginx. Notation is drawn with [VexFlow](https://www.vexflow.com/). nginx proxies `/api` to the backend. |
+| `compose.yaml` | Local stack: backend and UI, plus an optional Temporal dev server (data persisted to a volume).                                                                           |
+| `temporal.toml` | Temporal connection and auth profiles for the backend (SDK environment configuration).                                                                                 |
+| `k8s/`         | Kustomize manifests for Kubernetes behind a Traefik ingress controller. `k8s/optional/temporal-dev` adds a throw-away Temporal dev server.                                |
+
+## Run it locally (Docker Compose)
+
+With a local Temporal dev server:
+
+```bash
+docker compose --profile local-temporal up -d --build --wait
+```
+
+- App: <http://localhost:8080>
+- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<name>`)
+
+If a port is already in use (for example by another local Temporal server), override the host ports:
+
+```bash
+APP_PORT=18080 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 docker compose --profile local-temporal up -d --build --wait
+```
+
+### Use an existing Temporal service
+
+The backend reads its Temporal address, namespace and credentials from a `temporal.toml` file ([Temporal environment configuration](https://docs.temporal.io/develop/environment-configuration)). The repository's `temporal.toml` has only the `local` profile and commented templates. Keep credentials out of the repository: add a profile to a file elsewhere, such as the Temporal CLI's `~/.config/temporalio/temporal.toml`:
+
+```toml
+[profile.cloud]
+address = "<region>.<cloud_provider>.api.temporal.io:7233"
+namespace = "<namespace>.<account>"
+api_key = "<api key>"
+```
+
+Then start the stack without the dev server, pointing at that file and profile (or set them in a `.env` file; copy `.env.example`):
+
+```bash
+TEMPORAL_CONFIG=~/.config/temporalio/temporal.toml TEMPORAL_PROFILE=cloud docker compose up -d --build --wait
+```
+
+For mTLS, use `[profile.<name>.tls]` with `client_cert_data` / `client_key_data`. The file is mounted into the container, so cert file paths would have to exist there.
+
+`docker compose down` keeps the data; `docker compose down -v` wipes it.
+
+## Develop with hot reload
+
+Run Temporal from Compose, then the backend and the UI on the host:
+
+```bash
+docker compose --profile local-temporal up -d temporal
+
+# backend: restarts the API and worker when code changes
+cd backend
+uv sync
+TEMPORAL_ADDRESS=localhost:7233 uv run uvicorn sight_reading.api:app --reload --port 8000
+
+# UI: Vite HMR on http://localhost:5173, proxying /api to localhost:8000 (override with API_URL)
+cd ui
+pnpm install
+pnpm dev
+```
+
+### Tests
+
+```bash
+cd backend && uv run pytest     # note picking, summaries and workflow tests (time-skipping Temporal test server, replay check)
+cd ui && pnpm lint && pnpm build
+```
+
+## Deploy to Kubernetes
+
+1. Build the two images and push them to your registry:
+   ```bash
+   docker build -t <registry>/sight-reading-backend:0.1.0 backend
+   docker build -t <registry>/sight-reading-ui:0.1.0 ui
+   ```
+2. Point kustomize at those images:
+   ```bash
+   cd k8s
+   kustomize edit set image sight-reading-backend=<registry>/sight-reading-backend:0.1.0
+   kustomize edit set image sight-reading-ui=<registry>/sight-reading-ui:0.1.0
+   ```
+3. Set `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` in `k8s/backend.yaml`. For Temporal Cloud or another secured cluster, create the optional credentials secret:
+   ```bash
+   kubectl -n sight-reading create secret generic temporal-credentials --from-literal=TEMPORAL_API_KEY=...
+   ```
+   Any `TEMPORAL_*` variable understood by the Temporal SDK's environment configuration works here (`TEMPORAL_TLS`, `TEMPORAL_TLS_CLIENT_CERT_PATH`, and so on).
+4. Change the Ingress host in `k8s/ingress.yaml` (default `sight-reading.localhost`), then apply:
+   ```bash
+   kubectl apply -k k8s/
+   ```
+
+The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
+
+## REST API
+
+The UI calls these endpoints. Each one is a single call to the user's workflow.
+
+| Method & path                                     | Temporal operation                                 |
+| ------------------------------------------------- | -------------------------------------------------- |
+| `POST /api/login` `{userName}`                    | update-with-start `login` (creates if missing)     |
+| `GET /api/users/{userId}/settings`                | query `get_settings`                               |
+| `PUT /api/users/{userId}/settings`                | update `update_settings`                           |
+| `POST /api/users/{userId}/tests`                  | update `start_test` (returns all the notes)        |
+| `POST /api/users/{userId}/tests/{testId}/answers` | update `submit_answer` (checks it, returns result) |
+| `POST /api/users/{userId}/tests/{testId}/abandon` | update `abandon_test`                              |
+| `GET /api/users/{userId}/history`                 | query `get_history`                                |
+| `GET /api/healthz`                                | liveness: the worker is running                    |
+
+A `404` means the user's workflow has closed because history retention expired; the UI then returns to the login screen. An update rejected by the workflow's validator (for example an answer sent out of order) returns `409`.
+
+## How the workflow works
+
+`backend/sight_reading/workflows.py` – `UserWorkflow`:
+
+- **Login.** Update-with-start with `WorkflowIDConflictPolicy.USE_EXISTING`, using the workflow ID `sight-reading-<name>`. Names are matched case-insensitively with whitespace collapsed. A new user gets the default settings. A *returning user* is one who logged in within the last 40 days.
+- **Tests.** `start_test` picks the notes with `workflow.random()`, so they are the same on replay. `submit_answer` scores each answer and the UI shows the result for 1 second. The last answer returns the full result: each question, its time, and a tick or cross.
+- **Timers.** The main loop waits on one deadline:
+  - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
+  - Between tests, the deadline is the history-retention period. Every update resets it. If it expires, the workflow completes.
+- **Continue-as-new.** When Temporal suggests it, individual tests are rolled up into daily totals, and into weekly totals once the history nears 2 MB. Raw counts are kept so averages stay exact. Settings, history and any test in progress carry over to the new run.
+
+## How I've read the gaps in the spec
+
+- **Question time-out** is in seconds: default 500, range 180–1000.
+- **Scope** ranges:
+
+  | Scope            | Range                                               |
+  | ---------------- | --------------------------------------------------- |
+  | Bass + treble    | G2–C4 on the bass clef and C4–F5 on the treble clef |
+  | Bass, G to C     | G2–C4                                               |
+  | Treble, C to F   | C4–F5                                               |
+  | Great octave     | C2–B2                                               |
+  | Small octave     | C3–B3                                               |
+  | One-lined octave | C4–B4                                               |
+  | Two-lined octave | C5–B5                                               |
+  | All              | C2–B5                                               |
+
+  For octave scopes, notes below middle C go on the bass clef and the rest on the treble clef.
+- **Sharps and flats.** An answer must match the spelling shown, so C♯ is not accepted for D♭. Unusual spellings (E♯, B♯, C♭, F♭) are never generated.
+- **Starting a new test** while one is running closes the old one as *abandoned*, using the same rule as a time-out. The game screen also has a *Quit test* link.
+- **Times** are measured in the browser, from when the stave is drawn to when an answer is clicked, so network delay doesn't count.
+- **Daily and weekly roll-ups** use UTC days, and weeks starting on Monday.
