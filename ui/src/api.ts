@@ -21,6 +21,7 @@ export interface Settings {
   includeFlats: boolean
   questionTimeoutSeconds: number
   historyRetentionDays: number
+  gradeLevel: number
 }
 
 export interface Note {
@@ -100,6 +101,8 @@ export const SETTINGS_LIMITS = {
   questionTimeoutSeconds: { min: 180, max: 1000 },
   historyRetentionDays: { min: 1, max: 90 },
 } as const
+
+export const GRADE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 
 export const SCOPE_LABELS: Record<Scope, string> = {
   bass_treble: 'Bass + treble (G2–F5)',

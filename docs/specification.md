@@ -42,6 +42,7 @@ There is are buttons available to allow the user to return to start or to review
 | Include flats      | false |
 | Questions time out | 300 | 180 | 1000|
 | History Retention | 30 | 1 | 90 |
+| Grade level | 5 | 1 (Grade 1 to Grade 8) | 8 |
 | Mode | System default | System default, Light, Dark |
 
 The Mode setting controls whether the app is displayed with a light or dark colour scheme; "System default" follows the operating system's preference. It is a per-device display preference, so it is stored in the browser rather than in the user's workflow.
@@ -56,5 +57,6 @@ When the user selectes to play the game the workflow will return a series of not
 At any point the user can request to see the historical results, when this query comes in return the summarised data showing the test date/time, accuracy and average time for all the tests that are on record.
 
 If the user does not interact with the workflow for the duration of he history retention then the workflow can be closed.  Every time the user interacts with the workflow for the running of a test this timer is reset to continue.  This means a users workflow can last for many months/years and so the continue as new feature will have to be available.  When the workflow is suggested to continue-as-new then summarise the tests, initially on a daily basis and if the data/result set is approaching 2Mb then summarise it to weekly averages.  Ensure the settings are copied into the new workflow on continue-as-new.
+
 
 ß

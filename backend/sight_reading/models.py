@@ -40,6 +40,7 @@ class Settings(ApiModel):
     include_flats: bool = False
     question_timeout_seconds: int = Field(default=300, ge=180, le=1000)
     history_retention_days: int = Field(default=30, ge=1, le=90)
+    grade_level: int = Field(default=5, ge=1, le=8)
 
 
 class Note(ApiModel):

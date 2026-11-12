@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { SCOPE_LABELS, SETTINGS_LIMITS, type Scope, type Settings } from '../api'
+import { GRADE_LEVELS, SCOPE_LABELS, SETTINGS_LIMITS, type Scope, type Settings } from '../api'
 import { MODE_LABELS, type Mode } from '../theme'
 
 // Standard Material icons: monitor (system), sun (light) and moon (dark).
@@ -98,6 +98,16 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
             ))}
           </div>
         </fieldset>
+        <label className="field">
+          <span>Grade level</span>
+          <select value={draft.gradeLevel} onChange={(e) => update('gradeLevel', Number(e.target.value))}>
+            {GRADE_LEVELS.map((grade) => (
+              <option key={grade} value={grade}>
+                Grade {grade}
+              </option>
+            ))}
+          </select>
+        </label>
         {numberField('numQuestions', 'Number of questions', '3–20')}
         <label className="field">
           <span>Scope</span>

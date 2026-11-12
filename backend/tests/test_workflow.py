@@ -75,11 +75,12 @@ async def test_login_creates_then_reuses_workflow(client: Client) -> None:
     assert not first.returning_user
     assert not first.has_history
 
-    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=5, include_flats=True))
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=5, include_flats=True, grade_level=3))
     second, _ = await login(client, "ada")
     assert second.returning_user
     assert second.settings.num_questions == 5
     assert second.settings.include_flats
+    assert second.settings.grade_level == 3
 
 
 async def test_complete_test_is_recorded(client: Client) -> None:
