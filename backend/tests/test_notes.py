@@ -2,6 +2,7 @@ from random import Random
 
 import pytest
 
+from sight_reading.keys import GRADE_KEYS, accidental_in_key, available_keys, pick_key_signature
 from sight_reading.models import Answer, Note, Scope, Settings
 from sight_reading.notes import EXCLUDED_SPELLINGS, SCOPE_RANGES, is_correct, pick_notes
 
@@ -57,14 +58,75 @@ def test_pick_notes_shows_every_note_before_repeating(seed: int) -> None:
 
 def test_pick_notes_is_deterministic() -> None:
     settings = Settings(include_sharps=True, include_flats=True)
-    assert pick_notes(settings, Random(42)) == pick_notes(settings, Random(42))
+    key = pick_key_signature(settings, Random(42))
+    assert key == pick_key_signature(settings, Random(42))
+    assert pick_notes(settings, Random(42), key) == pick_notes(settings, Random(42), key)
 
 
-def test_accidentals_only_when_enabled_and_never_odd_spellings() -> None:
-    settings = Settings(num_questions=20, scope=Scope.ALL, include_sharps=True)
-    seen = {n.accidental for seed in range(20) for n in pick_notes(settings, Random(seed))}
-    assert seen == {"natural", "sharp"}
+def test_without_sharps_or_flats_there_is_no_key_and_notes_are_natural() -> None:
+    settings = Settings(num_questions=20, scope=Scope.ALL)
+    assert pick_key_signature(settings, Random(1)) is None
+    assert all(n.accidental == "natural" for n in pick_notes(settings, Random(1)))
 
+
+def test_keys_come_from_the_users_grade_and_below() -> None:
+    names = lambda keys: {(k.tonic, k.tonic_accidental, k.mode) for k in keys}  # noqa: E731
+    grade_1 = available_keys(Settings(grade_level=1, include_sharps=True))
+    assert names(grade_1) == {("G", "natural", "major")}
+    grade_3 = available_keys(Settings(grade_level=3, include_flats=True))
+    assert names(grade_3) == {
+        ("F", "natural", "major"),
+        ("D", "natural", "minor"),
+        ("G", "natural", "minor"),
+        ("B", "flat", "major"),
+        ("E", "flat", "major"),
+        ("C", "natural", "minor"),
+    }
+    # Grades 6 to 8 add no new scales.
+    both = Settings(include_sharps=True, include_flats=True)
+    every_key = [k for keys in GRADE_KEYS.values() for k in keys if k.fifths]
+    assert available_keys(both.model_copy(update={"grade_level": 8})) == every_key
+    assert available_keys(both.model_copy(update={"grade_level": 5})) == every_key
+
+
+def test_only_sharp_or_flat_keys_as_selected() -> None:
+    assert all(k.fifths > 0 for k in available_keys(Settings(include_sharps=True)))
+    assert all(k.fifths < 0 for k in available_keys(Settings(include_flats=True)))
+    both = available_keys(Settings(include_sharps=True, include_flats=True))
+    assert any(k.fifths > 0 for k in both) and any(k.fifths < 0 for k in both)
+
+
+@pytest.mark.parametrize(
+    ("fifths", "sharps", "flats"),
+    [(1, "F", ""), (3, "FCG", ""), (6, "FCGDAE", ""), (-1, "", "B"), (-4, "", "BEAD"), (-6, "", "BEADGC")],
+)
+def test_accidental_in_key(fifths: int, sharps: str, flats: str) -> None:
+    key = next(k for keys in GRADE_KEYS.values() for k in keys if k.fifths == fifths)
+    for letter in "ABCDEFG":
+        expected = "sharp" if letter in sharps else "flat" if letter in flats else "natural"
+        assert accidental_in_key(key, letter) == expected, letter
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_notes_follow_the_key_signature(seed: int) -> None:
+    settings = Settings(num_questions=20, scope=Scope.ALL, include_sharps=True, include_flats=True)
+    key = pick_key_signature(settings, Random(seed))
+    assert key is not None
+    for n in pick_notes(settings, Random(seed), key):
+        assert n.accidental == accidental_in_key(key, n.letter)
+        assert (n.letter, n.accidental) not in EXCLUDED_SPELLINGS
+
+
+@pytest.mark.parametrize(("fifths", "skipped"), [(6, "E"), (-6, "C")])
+def test_keys_with_odd_spellings_skip_those_notes(fifths: int, skipped: str) -> None:
+    key = next(k for keys in GRADE_KEYS.values() for k in keys if k.fifths == fifths)
+    settings = Settings(num_questions=20, scope=Scope.ALL)
+    letters = {n.letter for seed in range(10) for n in pick_notes(settings, Random(seed), key)}
+    assert letters == set("ABCDEFG") - {skipped}
+
+
+def test_without_key_accidentals_are_random_and_never_odd_spellings() -> None:
+    # Only reached when replaying tests started before key signatures existed.
     settings = Settings(num_questions=20, scope=Scope.ALL, include_sharps=True, include_flats=True)
     for seed in range(50):
         for n in pick_notes(settings, Random(seed)):

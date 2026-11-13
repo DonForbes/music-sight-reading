@@ -6,11 +6,13 @@ when the workflow is replayed.
 
 from random import Random
 
-from .models import Accidental, Answer, Clef, Note, Scope, Settings
+from .keys import accidental_in_key
+from .models import Accidental, Answer, Clef, KeySignature, Note, Scope, Settings
 
 LETTERS = ("C", "D", "E", "F", "G", "A", "B")
 
-# Spellings that are theoretically valid but confusing for beginners.
+# Spellings that are theoretically valid but confusing for beginners. Some keys
+# (F♯ major, E♭ minor) produce E♯ or C♭, so those stave positions are skipped.
 EXCLUDED_SPELLINGS = {("E", "sharp"), ("B", "sharp"), ("C", "flat"), ("F", "flat")}
 
 
@@ -53,19 +55,32 @@ def allowed_accidentals(settings: Settings) -> list[Accidental]:
     return accidentals
 
 
-def pick_notes(settings: Settings, rng: Random) -> list[Note]:
-    """Pick ``settings.num_questions`` notes, dealt like a shuffled deck.
-
-    Every candidate is shown once before any is repeated; when the deck runs
-    out it is reshuffled for another pass. The same note never appears twice
-    in a row, including across passes.
-    """
-    candidates = [
+def _candidates(settings: Settings, key: KeySignature | None) -> list[Note]:
+    scope = SCOPE_RANGES[settings.scope]
+    if key is not None:
+        notes = [
+            Note(letter=letter, octave=octave, clef=clef, accidental=accidental_in_key(key, letter))
+            for letter, octave, clef in scope
+        ]
+        return [n for n in notes if (n.letter, n.accidental) not in EXCLUDED_SPELLINGS]
+    # Tests started before key signatures were introduced picked accidentals at random.
+    return [
         Note(letter=letter, octave=octave, clef=clef, accidental=accidental)
-        for letter, octave, clef in SCOPE_RANGES[settings.scope]
+        for letter, octave, clef in scope
         for accidental in allowed_accidentals(settings)
         if (letter, accidental) not in EXCLUDED_SPELLINGS
     ]
+
+
+def pick_notes(settings: Settings, rng: Random, key: KeySignature | None = None) -> list[Note]:
+    """Pick ``settings.num_questions`` notes, dealt like a shuffled deck.
+
+    With a key signature every stave position in the scope is a candidate and
+    its sharp or flat comes from the key. Every candidate is shown once before
+    any is repeated; when the deck runs out it is reshuffled for another pass.
+    The same note never appears twice in a row, including across passes.
+    """
+    candidates = _candidates(settings, key)
     notes: list[Note] = []
     while len(notes) < settings.num_questions:
         deck = candidates.copy()

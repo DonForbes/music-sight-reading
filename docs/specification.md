@@ -23,12 +23,33 @@ The screen will show a graphic with both Base and Treble Clefs in for all scopes
 Below the screen will be buttons with letters A, B, C, D, E, F, G
 Just below these will be the same series of letters followed by a superscript sharp symbol if teh settings includes sharps
 Just below these will be the same series of letters followed by a superscript flat symbol if the settings include flats
+If the test's key signature contains only sharps the flat row is hidden, and if it contains only flats the sharp row is hidden, since the key's notes cannot be spelled with the other accidental.
 
 As soon as the display shows the stave a timer is started that times how long it took the user to enter the result.  Once a note has been selected the system will show if the answer was correct and wait for 1 second before showing the next question/stave.
 
 This repeates until the number of questions has been shown.  Then the quiz is complete and we show all the questions with the correct answer beside it a note of how long it took to be answered and a tick or cross to indicate that the user got it write or wrong.
 
 There is are buttons available to allow the user to return to start or to review historical results.  
+
+## Table of scales used for each grade.
+| Grade | New major scales | New minor scales |
+|---|---|---|
+| 1 | C, G, F | A, D |
+| 2 | D, A | E, G |
+| 3 | B♭, E♭ | B, C |
+| 4 | B, F♯, A♭ | F♯, F |
+| 5 | E, D♭ | C♯, G♯, E♭, B♭ |
+| 6 | none | none |
+| 7 | none | none |
+| 8 | none | none |
+
+When running a test where the user will be shown some sharps please use the key signature of one of the scales that include sharps to define the notes that are sharpened.  The key signature can be selected at random but should remain consistent throught the test.  The key signature can be selected from the selected grade level of the user and can  use any scale from that grade or the lower ones.  eg. If the user is grade 3 then use the scales from grade 1, 2 & 3 to select the key signature.
+
+The same process for flats but obviously use the scales that include flat notes rather than sharps.
+
+If the user has selected both flats and sharps then show either key signature.
+
+This means there is no need to display a sharp or flat on the notes themselves as they are shown up.
 
 
 

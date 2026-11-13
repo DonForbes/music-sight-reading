@@ -31,6 +31,14 @@ export interface Note {
   clef: Clef
 }
 
+export interface KeySignature {
+  tonic: Letter
+  tonicAccidental: Accidental
+  mode: 'major' | 'minor'
+  /** Number of sharps when positive, flats when negative. */
+  fifths: number
+}
+
 export interface Answer {
   letter: Letter
   accidental: Accidental
@@ -51,6 +59,7 @@ export interface TestSession {
   questionTimeoutSeconds: number
   includeSharps: boolean
   includeFlats: boolean
+  keySignature: KeySignature | null
   questions: { index: number; note: Note }[]
 }
 
@@ -162,6 +171,10 @@ const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯
 
 export function answerLabel(answer: Answer): string {
   return answer.letter + ACCIDENTAL_SYMBOL[answer.accidental]
+}
+
+export function keySignatureLabel(key: KeySignature): string {
+  return `${answerLabel({ letter: key.tonic, accidental: key.tonicAccidental })} ${key.mode}`
 }
 
 export function noteLabel(note: Note): string {

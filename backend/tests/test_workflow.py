@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -26,6 +27,7 @@ from sight_reading.models import (
     SubmitAnswerRequest,
     UserWorkflowInput,
 )
+from sight_reading.keys import accidental_in_key
 from sight_reading.notes import answer_for
 from sight_reading.temporal import create_worker
 from sight_reading.workflows import UserWorkflow
@@ -88,6 +90,7 @@ async def test_complete_test_is_recorded(client: Client) -> None:
     await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=4, scope=Scope.ALL))
     session = await handle.execute_update(UserWorkflow.start_test)
     assert len(session.questions) == 4
+    assert session.key_signature is None
 
     wrong = Answer(letter="B" if session.questions[0].note.letter != "B" else "C")
     first = await answer(handle, session.test_id, 0, wrong, elapsed_ms=1000)
@@ -104,6 +107,17 @@ async def test_complete_test_is_recorded(client: Client) -> None:
     history = await handle.query(UserWorkflow.get_history)
     assert len(history.points) == 1
     assert history.points[0].accuracy == 0.75
+
+
+async def test_sharps_use_a_key_signature_for_the_whole_test(client: Client) -> None:
+    _, handle = await login(client, "byrd")
+    settings = Settings(num_questions=20, scope=Scope.ALL, include_sharps=True, grade_level=2)
+    await handle.execute_update(UserWorkflow.update_settings, settings)
+    session = await handle.execute_update(UserWorkflow.start_test)
+    key = session.key_signature
+    assert key is not None and key.fifths > 0
+    assert all(q.note.accidental == accidental_in_key(key, q.note.letter) for q in session.questions)
+    assert (await handle.query(UserWorkflow.get_active_test)).key_signature == key
 
 
 async def test_out_of_order_answer_is_rejected(client: Client) -> None:
@@ -172,6 +186,29 @@ async def test_continue_as_new_keeps_settings_and_summarises(client: Client) -> 
     history = await latest.query(UserWorkflow.get_history)
     assert sum(p.tests for p in history.points) == 4
     assert any(p.granularity == Granularity.DAY for p in history.points)
+
+
+async def test_force_continue_as_new_keeps_state(client: Client) -> None:
+    _, handle = await login(client, "elgar")
+    settings = Settings(num_questions=3, include_flats=True, grade_level=6)
+    await handle.execute_update(UserWorkflow.update_settings, settings)
+    session = await handle.execute_update(UserWorkflow.start_test)
+    for q in session.questions:
+        await answer(handle, session.test_id, q.index, answer_for(q.note))
+
+    first_run = (await handle.describe()).run_id
+    await handle.signal(UserWorkflow.force_continue_as_new)
+
+    latest = client.get_workflow_handle_for(UserWorkflow.run, handle.id)
+    for _ in range(50):
+        if (await latest.describe()).run_id != first_run:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("workflow did not continue as new")
+    assert await latest.query(UserWorkflow.get_settings) == settings
+    assert sum(p.tests for p in (await latest.query(UserWorkflow.get_history)).points) == 1
+    assert (await latest.execute_update(UserWorkflow.start_test)).key_signature is not None
 
 
 async def test_history_replays_deterministically(env: WorkflowEnvironment, client: Client) -> None:

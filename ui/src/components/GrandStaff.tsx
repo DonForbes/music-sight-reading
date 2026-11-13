@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { Accidental, Formatter, Renderer, Stave, StaveConnector, StaveNote } from 'vexflow/bravura'
-import type { Note } from '../api'
+import type { KeySignature, Note } from '../api'
 import { useElementWidth } from '../useElementWidth'
 
 // Logical drawing size; the SVG is scaled to fit the available width.
@@ -15,14 +15,21 @@ const WIDTH_TRIM_PX = 30
 
 const VEXFLOW_ACCIDENTAL = { natural: '', sharp: '#', flat: 'b' } as const
 
+/** VexFlow key spec, e.g. 'F#', 'Bbm'. */
+function vexflowKey(key: KeySignature): string {
+  return `${key.tonic}${VEXFLOW_ACCIDENTAL[key.tonicAccidental]}${key.mode === 'minor' ? 'm' : ''}`
+}
+
 interface Props {
   note: Note
+  /** When set, the note's sharp or flat comes from the key signature rather than being drawn on the note. */
+  keySignature?: KeySignature | null
   /** Called once the note has been drawn, so the answer timer starts when it is visible. */
   onDrawn?: () => void
 }
 
 /** Treble and bass staves joined by a brace, with a single crotchet on the clef given by the note. */
-export function GrandStaff({ note, onDrawn }: Props) {
+export function GrandStaff({ note, keySignature, onDrawn }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
 
   useLayoutEffect(() => {
@@ -40,6 +47,10 @@ export function GrandStaff({ note, onDrawn }: Props) {
     const staveWidth = drawnWidth - 30
     const treble = new Stave(20, TREBLE_Y, staveWidth).addClef('treble')
     const bass = new Stave(20, BASS_Y, staveWidth).addClef('bass')
+    if (keySignature) {
+      treble.addKeySignature(vexflowKey(keySignature))
+      bass.addKeySignature(vexflowKey(keySignature))
+    }
     treble.setContext(context).draw()
     bass.setContext(context).draw()
     new StaveConnector(treble, bass).setType('brace').setContext(context).draw()
@@ -52,11 +63,11 @@ export function GrandStaff({ note, onDrawn }: Props) {
       duration: 'q',
       auto_stem: true,
     })
-    if (accidental) staveNote.addModifier(new Accidental(accidental), 0)
+    if (accidental && !keySignature) staveNote.addModifier(new Accidental(accidental), 0)
     Formatter.FormatAndDraw(context, note.clef === 'treble' ? treble : bass, [staveNote])
 
     onDrawn?.()
-  }, [ref, width, note, onDrawn])
+  }, [ref, width, note, keySignature, onDrawn])
 
   return <div ref={ref} className="grand-staff" role="img" aria-label="Note on the grand staff" />
 }

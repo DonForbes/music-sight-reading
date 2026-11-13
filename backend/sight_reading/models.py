@@ -50,6 +50,13 @@ class Note(ApiModel):
     clef: Clef
 
 
+class KeySignature(ApiModel):
+    tonic: Letter
+    tonic_accidental: Accidental = "natural"
+    mode: Literal["major", "minor"]
+    fifths: int  # sharps when positive, flats when negative (as in MusicXML)
+
+
 class Answer(ApiModel):
     letter: Letter
     accidental: Accidental = "natural"
@@ -67,6 +74,7 @@ class ActiveTest(ApiModel):
     test_id: str
     started_at: datetime
     notes: list[Note]
+    key_signature: KeySignature | None = None
     answers: list[AnsweredQuestion] = []
 
 
@@ -170,6 +178,7 @@ class TestSession(ApiModel):
     question_timeout_seconds: int
     include_sharps: bool
     include_flats: bool
+    key_signature: KeySignature | None = None
     questions: list[TestQuestion]
 
 

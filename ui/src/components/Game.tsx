@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, answerLabel, type Accidental, type Answer, type Letter, type TestResult, type TestSession } from '../api'
+import {
+  api,
+  answerLabel,
+  keySignatureLabel,
+  type Accidental,
+  type Answer,
+  type Letter,
+  type TestResult,
+  type TestSession,
+} from '../api'
 import { GrandStaff } from './GrandStaff'
 
 const LETTERS: Letter[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
@@ -87,8 +96,10 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
   if (!session || !question) return <p className="muted center">Preparing your test…</p>
 
   const rows: { accidental: Accidental; symbol: string }[] = [{ accidental: 'natural', symbol: '' }]
-  if (session.includeSharps) rows.push({ accidental: 'sharp', symbol: '♯' })
-  if (session.includeFlats) rows.push({ accidental: 'flat', symbol: '♭' })
+  // A key with sharps never asks for flats, and vice versa, so hide the unused row.
+  const fifths = session.keySignature?.fifths ?? 0
+  if (session.includeSharps && fifths >= 0) rows.push({ accidental: 'sharp', symbol: '♯' })
+  if (session.includeFlats && fifths <= 0) rows.push({ accidental: 'flat', symbol: '♭' })
 
   function buttonState(answer: Answer): string {
     if (!feedback) return ''
@@ -103,6 +114,7 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
       <div className="game-status">
         <span>
           Question {index + 1} of {session.questions.length}
+          {session.keySignature && ` · Key: ${keySignatureLabel(session.keySignature)}`}
         </span>
         <span className="stopwatch" aria-label="Time taken">
           {(elapsed / 1000).toFixed(1)}s
@@ -110,7 +122,7 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
       </div>
 
       <div className="paper">
-        <GrandStaff note={question.note} onDrawn={startTimer} />
+        <GrandStaff note={question.note} keySignature={session.keySignature} onDrawn={startTimer} />
       </div>
 
       <p className={`feedback ${feedback ? (feedback.correct ? 'good' : 'bad') : ''}`} aria-live="polite">

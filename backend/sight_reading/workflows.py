@@ -26,6 +26,7 @@ with workflow.unsafe.imports_passed_through():
         UserState,
         UserWorkflowInput,
     )
+    from .keys import pick_key_signature
     from .notes import answer_for, is_correct, pick_notes
     from .summary import summarise, to_points
 
@@ -46,6 +47,7 @@ class UserWorkflow:
         self._state = input.state or UserState(user_name=input.user_name)
         self._continue_as_new_after_events = input.continue_as_new_after_events
         self._interactions = 0
+        self._force_continue_as_new = False
 
     @workflow.run
     async def run(self, input: UserWorkflowInput) -> None:
@@ -118,11 +120,15 @@ class UserWorkflow:
             self._finish_test(TestOutcome.ABANDONED)
 
         settings = self._state.settings
+        rng = workflow.random()
+        # Tests started before this patch picked accidentals at random; replay them that way.
+        key = pick_key_signature(settings, rng) if workflow.patched("key-signatures") else None
         self._state.tests_started += 1
         test = ActiveTest(
             test_id=f"test-{self._state.tests_started}",
             started_at=workflow.now(),
-            notes=pick_notes(settings, workflow.random()),
+            notes=pick_notes(settings, rng, key),
+            key_signature=key,
         )
         self._state.active_test = test
         self._touch()
@@ -132,6 +138,7 @@ class UserWorkflow:
             question_timeout_seconds=settings.question_timeout_seconds,
             include_sharps=settings.include_sharps,
             include_flats=settings.include_flats,
+            key_signature=key,
             questions=[TestQuestion(index=i, note=note) for i, note in enumerate(test.notes)],
         )
 
@@ -180,6 +187,13 @@ class UserWorkflow:
     def _validate_abandon_test(self, request: AbandonTestRequest) -> None:
         self._require_active_test(request.test_id)
 
+    # ----- signals -----
+
+    @workflow.signal
+    def force_continue_as_new(self) -> None:
+        """Start a fresh run, e.g. so a run stuck on a pre-patch code path picks up the new one."""
+        self._force_continue_as_new = True
+
     # ----- queries -----
 
     @workflow.query
@@ -209,6 +223,8 @@ class UserWorkflow:
         return self._state.last_activity_at + wait
 
     def _should_continue_as_new(self) -> bool:
+        if self._force_continue_as_new:
+            return True
         info = workflow.info()
         if info.is_continue_as_new_suggested():
             return True
