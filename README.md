@@ -98,7 +98,7 @@ cd ui && pnpm lint && pnpm build
    kubectl -n sight-reading create secret generic temporal-credentials --from-literal=TEMPORAL_API_KEY=...
    ```
    Any `TEMPORAL_*` variable understood by the Temporal SDK's environment configuration works here (`TEMPORAL_TLS`, `TEMPORAL_TLS_CLIENT_CERT_PATH`, and so on).
-4. Change the Ingress host in `k8s/ingress.yaml` (default `sight-reading.localhost`), then apply:
+4. Change the Ingress host in `k8s/ingress.yaml` (default `sight-reading.tmprl-demo.cloud`), then apply:
    ```bash
    kubectl apply -k k8s/
    ```

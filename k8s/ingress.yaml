@@ -9,20 +9,20 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: sight-reading.localhost
+    - host: sight-reading.tmprl-demo.cloud
       http:
         paths:
           - path: /api
             pathType: Prefix
             backend:
               service:
-                name: backend
+                name: sight-reading-backend
                 port:
                   name: http
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: ui
+                name: sight-reading-ui
                 port:
                   name: http
