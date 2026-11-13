@@ -1,16 +1,5 @@
 # Backend: Temporal worker + REST API in one process. It is stateless (all data lives in
 # Temporal workflows), so it scales horizontally.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: backend-config
-data:
-  # Temporal frontend address. Use the in-cluster service of a self-hosted Temporal
-  # (or optional/temporal-dev), or <namespace>.<account>.tmprl.cloud:7233 for Temporal Cloud.
-  TEMPORAL_ADDRESS: temporal-frontend.temporal.svc.cluster.local:7233
-  TEMPORAL_NAMESPACE: default
-  TASK_QUEUE: sight-reading
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -44,9 +33,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: backend-config
-            # Optional secret for Temporal Cloud / secured clusters, e.g.
-            #   kubectl -n sight-reading create secret generic temporal-credentials \
-            #     --from-literal=TEMPORAL_API_KEY=... --from-literal=TEMPORAL_TLS=true
+            # Optional API key for Temporal Cloud (see the README).
             - secretRef:
                 name: temporal-credentials
                 optional: true
@@ -78,9 +65,18 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            # Optional mTLS client certificate; referenced from backend-config (see the README).
+            - name: temporal-tls
+              mountPath: /etc/temporal/tls
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: temporal-tls
+          secret:
+            secretName: temporal-tls
+            optional: true
+            defaultMode: 0400
 ---
 apiVersion: v1
 kind: Service

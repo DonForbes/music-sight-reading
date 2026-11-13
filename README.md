@@ -14,7 +14,7 @@ See [docs/specification.md](docs/specification.md) for the requirements and [doc
 | `ui/`          | React + TypeScript (Vite) single-page app, served by unprivileged nginx. Notation is drawn with [VexFlow](https://www.vexflow.com/). nginx proxies `/api` to the backend. |
 | `compose.yaml` | Local stack: backend and UI, plus an optional Temporal dev server (data persisted to a volume).                                                                           |
 | `temporal.toml` | Temporal connection and auth profiles for the backend (SDK environment configuration).                                                                                 |
-| `k8s/`         | Kustomize manifests for Kubernetes behind a Traefik ingress controller. `k8s/optional/temporal-dev` adds a throw-away Temporal dev server.                                |
+| `k8s/`         | Kustomize manifests for Kubernetes behind a Traefik ingress controller: `base/` (committed), `local/` (git-ignored overlay with your Temporal settings and credentials), `optional/temporal-dev` (a throw-away Temporal dev server). |
 
 ## Run it locally (Docker Compose)
 
@@ -81,9 +81,9 @@ cd ui && pnpm lint && pnpm build
 
 ## Deploy to Kubernetes
 
-1. Images are built by GitHub Actions (`.github/workflows/images.yaml`) on every push to `main` and pushed to GHCR as `ghcr.io/donforbes/music-sight-reading/sight-reading-{backend,ui}`, tagged `latest` and `sha-<short commit>`. A `v1.2.3` git tag also publishes `1.2.3`. `k8s/kustomization.yaml` deploys `latest`; pin a build with:
+1. Images are built by GitHub Actions (`.github/workflows/images.yaml`) on every push to `main` and pushed to GHCR as `ghcr.io/donforbes/music-sight-reading/sight-reading-{backend,ui}`, tagged `latest` and `sha-<short commit>`. A `v1.2.3` git tag also publishes `1.2.3`. `k8s/base/kustomization.yaml` deploys `latest`; pin a build with:
    ```bash
-   cd k8s
+   cd k8s/base
    kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
    kustomize edit set image sight-reading-ui=ghcr.io/donforbes/music-sight-reading/sight-reading-ui:sha-abc1234
    ```
@@ -93,15 +93,32 @@ cd ui && pnpm lint && pnpm build
    kubectl -n sight-reading create secret docker-registry ghcr-pull \
      --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<token>
    ```
-3. Set `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE` in `k8s/backend.yaml`. For Temporal Cloud or another secured cluster, create the optional credentials secret:
+3. Configure the Temporal connection in the `k8s/local` overlay. It holds your settings and credentials and is git-ignored, apart from its `*.example` templates. Create it from the templates:
    ```bash
-   kubectl -n sight-reading create secret generic temporal-credentials --from-literal=TEMPORAL_API_KEY=...
+   make k8s-init   # copies k8s/local/*.example, never overwrites existing files
    ```
-   Any `TEMPORAL_*` variable understood by the Temporal SDK's environment configuration works here (`TEMPORAL_TLS`, `TEMPORAL_TLS_CLIENT_CERT_PATH`, and so on).
-4. Change the Ingress host in `k8s/ingress.yaml` (default `sight-reading.tmprl-demo.cloud`), then apply:
+   The backend reads the settings and credentials as `TEMPORAL_*` environment variables ([Temporal environment configuration](https://docs.temporal.io/develop/environment-configuration)).
+
+   **Settings.** In `k8s/local/temporal.env`, keep the block for your Temporal service. These values are merged over the defaults in `k8s/base/backend-config.env` to make the `backend-config` ConfigMap:
+
+   | Temporal service                                 | `TEMPORAL_ADDRESS`                                      | `TEMPORAL_NAMESPACE`     | Secret                  |
+   | ------------------------------------------------ | ------------------------------------------------------- | ------------------------ | ----------------------- |
+   | Self-hosted in the cluster (default)             | `temporal-frontend.temporal.svc.cluster.local:7233`     | `default`                | none                    |
+   | Dev server from `k8s/optional/temporal-dev`      | `temporal-dev.sight-reading.svc.cluster.local:7233`     | `default`                | none                    |
+   | Temporal Cloud with an API key                   | `<region>.<cloud_provider>.api.temporal.io:7233`        | `<namespace>.<account>`  | `temporal-credentials`  |
+   | Temporal Cloud or secured self-hosted with mTLS  | `<namespace>.<account>.tmprl.cloud:7233`                | `<namespace>.<account>`  | `temporal-tls`          |
+
+   **Credentials.** If your option in the table needs a Secret, uncomment its `secretGenerator` entry in `k8s/local/kustomization.yaml`:
+
+   - API key: put the key in `k8s/local/temporal-secret.env` as `TEMPORAL_API_KEY=<api key>`. TLS is enabled automatically.
+   - mTLS: copy the client certificate and key to `k8s/local/tls.crt` and `k8s/local/tls.key`. They are mounted at `/etc/temporal/tls`. Uncomment `TEMPORAL_TLS_CLIENT_CERT_PATH` and `TEMPORAL_TLS_CLIENT_KEY_PATH` in `temporal.env`. For a self-hosted server with a private CA, also add `ca.crt`, both in the generator's file list and as `TEMPORAL_TLS_SERVER_CA_CERT_PATH`.
+
+   Check what will be deployed with `kubectl kustomize k8s/local`. Before committing, `git status` should show nothing under `k8s/local/` except `*.example` files.
+4. Change the Ingress host in `k8s/base/ingress.yaml` (default `sight-reading.tmprl-demo.cloud`), then apply:
    ```bash
-   kubectl apply -k k8s/
+   make k8s-apply   # kubectl apply -k k8s/local
    ```
+   The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `temporal-credentials-*` and `temporal-tls-*` objects when you like.
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 

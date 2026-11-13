@@ -1,0 +1,29 @@
+# Local deployment overlay: your Temporal settings and credentials, kept out of git.
+# Set up with `make k8s-init` (copies the *.example files), edit, then deploy with
+#   kubectl apply -k k8s/local        # or: make k8s-apply
+# Everything in k8s/local/ except the *.example files is git-ignored.
+# Generated ConfigMaps/Secrets get a content-hash name suffix, so changing a value or
+# rotating a credential rolls the backend automatically on the next apply.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sight-reading
+resources:
+  - ../base
+configMapGenerator:
+  # Merged over the defaults in k8s/base/backend-config.env.
+  - name: backend-config
+    behavior: merge
+    envs:
+      - temporal.env
+secretGenerator:
+  # Temporal Cloud with an API key: uncomment and fill in temporal-secret.env.
+  #- name: temporal-credentials
+  #  envs:
+  #    - temporal-secret.env
+  # mTLS: uncomment, copy the client certificate and key here as tls.crt and tls.key (and
+  # ca.crt for a private CA), and set the TEMPORAL_TLS_* paths in temporal.env.
+  #- name: temporal-tls
+  #  files:
+  #    - tls.crt
+  #    - tls.key
+  #    #- ca.crt

@@ -1,7 +1,8 @@
-# Deploy with:  kubectl apply -k k8s/
+# Base manifests, deployed through the git-ignored k8s/local overlay (see the README):
+#   kubectl apply -k k8s/local     # or kubectl apply -k k8s/base for the committed defaults
 # Images are built and pushed to ghcr.io by .github/workflows/images.yaml on every push to main.
 # Pin a specific build instead of :latest with, e.g.:
-#   cd k8s && kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
+#   cd k8s/base && kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: sight-reading
@@ -13,6 +14,11 @@ resources:
   - backend.yaml
   - ui.yaml
   - ingress.yaml
+configMapGenerator:
+  # Hash-suffixed name, so changed settings roll the backend on apply.
+  - name: backend-config
+    envs:
+      - backend-config.env
 images:
   - name: sight-reading-backend
     newName: ghcr.io/donforbes/music-sight-reading/sight-reading-backend

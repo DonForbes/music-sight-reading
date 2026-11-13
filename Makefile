@@ -15,10 +15,10 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help install build test check lint images up down logs ps \
-	dev-temporal dev-backend dev-ui clean reset
+	dev-temporal dev-backend dev-ui k8s-init k8s-apply clean reset
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 ## Host build
@@ -67,6 +67,17 @@ dev-backend: ## Run the API and worker with auto-reload on :8000
 
 dev-ui: ## Run the Vite dev server on :5173 (proxies /api to :8000)
 	cd ui && pnpm install --frozen-lockfile && pnpm dev
+
+## Kubernetes
+
+k8s-init: ## Create the git-ignored k8s/local overlay from its examples (keeps existing files)
+	@for f in k8s/local/*.example; do \
+		if [ -e "$${f%.example}" ]; then echo "exists: $${f%.example}"; \
+		else cp "$$f" "$${f%.example}" && echo "created: $${f%.example}"; fi; \
+	done
+
+k8s-apply: ## Deploy to the current kubectl context with the k8s/local overlay
+	kubectl apply -k k8s/local
 
 ## Cleanup
 

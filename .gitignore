@@ -18,3 +18,7 @@ dist/
 docs/*.finalize*.json
 docs/*.browser-check.json
 docs/*.delivery.json
+
+# Kubernetes local overlay: settings and credentials stay out of git
+k8s/local/*
+!k8s/local/*.example
