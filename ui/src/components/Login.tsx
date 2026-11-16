@@ -35,25 +35,30 @@ export function Login({ config, onLogin }: Props) {
       <h1>Sight Reading</h1>
       <p className="muted">Learn to name notes on the stave, against the clock.</p>
       <form onSubmit={submit} className="stack">
-        <label htmlFor="username">Username</label>
-        <input
-          id="username"
-          autoFocus
-          autoComplete="username"
-          maxLength={50}
-          value={userName}
-          onChange={(e) => setUserName(e.target.value)}
-        />
-        {userName.includes('@') && <p className="error small">Usernames cannot contain @.</p>}
-        <label htmlFor="password">Password</label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          maxLength={128}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <div className="login-fields">
+          <div className="stack">
+            <label htmlFor="username">Username</label>
+            <input
+              id="username"
+              autoFocus
+              autoComplete="username"
+              maxLength={50}
+              value={userName}
+              onChange={(e) => setUserName(e.target.value)}
+            />
+            {userName.includes('@') && <p className="error small">Usernames cannot contain @.</p>}
+            <label htmlFor="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              maxLength={128}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          <img className="login-stave paper" src="/stave-g-major.svg" alt="" />
+        </div>
         <p className="muted small">
           New here? Choose a username and a password of at least {minLength} characters to create your account. Coming
           back? Use the same username and password as before.

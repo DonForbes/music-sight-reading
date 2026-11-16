@@ -240,6 +240,30 @@ select {
   gap: 0.75rem;
 }
 
+/* Username and password on the left; the stave graphic on the right spans their full height. */
+.login-fields {
+  display: grid;
+  grid-template-columns: 1fr 11rem;
+  gap: 1rem;
+}
+
+.login-stave {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+@media (max-width: 480px) {
+  .login-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .login-stave {
+    display: none;
+  }
+}
+
 /* "or" between the password form and the Google button, with a rule either side. */
 .divider {
   display: flex;
