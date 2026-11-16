@@ -1,0 +1,90 @@
+"""Sign-in through the REST API, against the time-skipping Temporal test server."""
+
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.testing import WorkflowEnvironment
+
+from sight_reading.api import app
+from sight_reading.ratelimit import RateLimiter
+from sight_reading.temporal import TASK_QUEUE, create_worker
+from sight_reading.workflows import MAX_FAILED_LOGINS
+
+
+@pytest.fixture
+async def env() -> AsyncIterator[WorkflowEnvironment]:
+    async with await WorkflowEnvironment.start_time_skipping(data_converter=pydantic_data_converter) as env:
+        yield env
+
+
+@pytest.fixture
+async def api(env: WorkflowEnvironment) -> AsyncIterator[httpx.AsyncClient]:
+    """An API client (with its own cookie jar) talking to the app without its lifespan."""
+    app.state.client = env.client
+    app.state.login_limiter = RateLimiter(attempts=0, window_seconds=60)
+    async with create_worker(env.client, task_queue=TASK_QUEUE):
+        async with new_browser() as client:
+            yield client
+
+
+def new_browser() -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+async def sign_in(client: httpx.AsyncClient, user: str, password: str) -> httpx.Response:
+    return await client.post("/api/auth/password", json={"userName": user, "password": password})
+
+
+async def test_new_username_registers_and_signs_in(api: httpx.AsyncClient) -> None:
+    assert (await api.get("/api/me")).status_code == 401
+
+    response = await sign_in(api, "Nadia  Boulanger", "secret")
+    assert response.status_code == 200
+    assert response.json()["userName"] == "Nadia Boulanger"
+    me = await api.get("/api/me")
+    assert me.status_code == 200 and me.json()["userName"] == "Nadia Boulanger"
+    assert (await api.post("/api/me/tests")).status_code == 200
+
+    await api.post("/api/auth/logout")
+    assert (await api.get("/api/me")).status_code == 401
+
+
+async def test_returning_user_needs_the_same_password(api: httpx.AsyncClient) -> None:
+    await sign_in(api, "offenbach", "secret")
+    async with new_browser() as other:
+        assert (await sign_in(other, "OFFENBACH", "wrong")).status_code == 401
+        assert (await other.get("/api/me")).status_code == 401
+        response = await sign_in(other, "OFFENBACH", "secret")
+        assert response.status_code == 200 and response.json()["returningUser"]
+
+
+async def test_repeated_wrong_passwords_lock_the_account(api: httpx.AsyncClient) -> None:
+    await sign_in(api, "purcell", "secret")
+    for _ in range(MAX_FAILED_LOGINS - 1):
+        assert (await sign_in(api, "purcell", "nope!")).status_code == 401
+    assert (await sign_in(api, "purcell", "nope!")).status_code == 423
+    assert (await sign_in(api, "purcell", "secret")).status_code == 423
+
+
+@pytest.mark.parametrize(
+    ("user", "password"),
+    [("rameau", "1234"), ("", "secret"), ("a@b", "secret"), ("x" * 51, "secret")],
+)
+async def test_invalid_credentials_are_rejected(api: httpx.AsyncClient, user: str, password: str) -> None:
+    assert (await sign_in(api, user, password)).status_code == 422
+
+
+async def test_sign_in_attempts_are_rate_limited(api: httpx.AsyncClient) -> None:
+    app.state.login_limiter = RateLimiter(attempts=2, window_seconds=60)
+    assert (await sign_in(api, "satie", "secret")).status_code == 200
+    assert (await sign_in(api, "satie", "wrong")).status_code == 401
+    response = await sign_in(api, "satie", "secret")
+    assert response.status_code == 429
+    assert int(response.headers["Retry-After"]) > 0
+
+
+async def test_google_is_offered_only_when_configured(api: httpx.AsyncClient) -> None:
+    assert (await api.get("/api/auth/config")).json() == {"googleEnabled": False, "minPasswordLength": 5}
+    assert (await api.get("/api/auth/google/login")).status_code == 404

@@ -12,7 +12,7 @@ The backend is to be a Temporal application and the data for each test will be c
 All Temporal related work is done via the worker.  It will provide a REST endpoint that the UI can call to start workflows, query existing, send signals etc.
 
 # user experience
-The first screen catchs the user name.  Once a name has been entered they can click login.  There is no authentication required but the system will automatically look see if the user has used the system in the last 40 days.  
+The first screen is the sign-in screen. The user signs in either with a username and password or with their Google account; the details are in [Login](#login) below. The system automatically checks whether the user has used the system in the last 40 days, to welcome them back.  
 Once logged in they see a title of the "user name - Sight Reading". At the far right hand of the top of the screen there is a settings icon that if the user clicks will bring up the abilty to set some settings.  The details of what can be changed and what the defaults are is descrived later.
 This screen will have a single button to play the game.  In the future there may be more "game" options but initial release will just have one.
 A second button will be available for an existing user the button will be called "Historical resutls summary". If clicked the user can see their performance over time.
@@ -72,7 +72,7 @@ The Mode setting controls whether the app is displayed with a light or dark colo
 
 
 # Backend processing
-The backend of this application is based on Temporal workflows.  When a user initially "logs on" the app will send an update with start to start the workflow, using their name as the unique workflow id.  If the workflow already exists then this will return the settings they have selected.  If it is a new workflow then the settings are set using the defaults and these are returned.
+The backend of this application is based on Temporal workflows.  When a user initially "logs on" the app will send an update with start to start the workflow, using their username (or, for Google accounts, their email address) as the unique workflow id; see [Login](#login).  If the workflow already exists then this will return the settings they have selected.  If it is a new workflow then the settings are set using the defaults and these are returned.
 When the user selectes to play the game the workflow will return a series of notes to select, the number being determined by the number of questions.  As the user answers questions the app will send a message to provide the success or fail result and the time it took from the display of the image with the notes to the time the user selected the note to show.  Once the final question is responded to the workflow will calculate the accuracy of the user in this test and the average time it took to complete the questions.  If the user does not respond to a question in 5 minutes (Configurable) then the workflow will automatically set that test as complete, calculate the accuracy and average time for the questions that were answered.  If only 1 question was answered then throw away the results for this test.
 
 At any point the user can request to see the historical results, when this query comes in return the summarised data showing the test date/time, accuracy and average time for all the tests that are on record.
@@ -80,4 +80,102 @@ At any point the user can request to see the historical results, when this query
 If the user does not interact with the workflow for the duration of he history retention then the workflow can be closed.  Every time the user interacts with the workflow for the running of a test this timer is reset to continue.  This means a users workflow can last for many months/years and so the continue as new feature will have to be available.  When the workflow is suggested to continue-as-new then summarise the tests, initially on a daily basis and if the data/result set is approaching 2Mb then summarise it to weekly averages.  Ensure the settings are copied into the new workflow on continue-as-new.
 
 
-ß
+# Login
+
+Users can sign in in two ways: with a **username and password**, or with their **Google account**. Both lead to the same app. Each account is one Temporal workflow, and the two kinds of account are kept apart:
+
+| Account type | Workflow id | Example |
+|---|---|---|
+| Username and password | `sight-reading-<username>` (lower case, spaces become `-`) | `sight-reading-clara-schumann` |
+| Google | `sight-reading-google-<email>` (lower case) | `sight-reading-google-clara@example.com` |
+
+Usernames may not contain `@`, so a username can never produce the same id as a Google account.
+
+## User experience
+
+### Sign-in screen
+The screen shows the app title and:
+
+- a **Username** field (1 to 50 characters, no `@`; case and repeated spaces are ignored, so "Clara  Schumann" and "clara schumann" are the same user),
+- a **Password** field (at least 5 characters, at most 128),
+- the hint: *"New here? Choose a username and a password of at least 5 characters to create your account. Coming back? Use the same username and password as before."*,
+- a **Sign in** button, enabled only once both fields are valid,
+- below a divider reading "or", a **Sign in with Google** button. It is only shown when Google sign-in is configured on the server.
+
+There is no separate registration step:
+
+- **New username:** the account is created with that password and the user is signed in.
+- **Existing username, correct password:** the user is signed in, on any browser or device.
+- **Existing username, wrong password:** the message *"Incorrect password for that username. If you are new, choose a different username."* is shown and the password field is cleared. From the 5th wrong password in a row, the message adds how many attempts are left, e.g. *"3 more incorrect attempts will lock the account for 10 minutes."*
+- **10 wrong passwords in a row:** the account is locked for 10 minutes. Any attempt in that time, even with the right password, shows *"Too many incorrect passwords: this account is locked. Try again in N minutes"*. When the lock ends the count starts again from zero. A successful sign-in also resets the count.
+- **Too many attempts from one network:** *"Too many sign-in attempts. Try again in N seconds"* (see [Rate limiting](#rate-limiting)).
+
+Users who used the app before passwords existed keep their history: the first password entered for their old name becomes that account's password.
+
+There is no password reset: a password account has no email address to send one to. A user who forgets their password must choose a new username (the old account closes on its own once its history retention period passes).
+
+### Signing in with Google
+**Sign in with Google** takes the user to Google's sign-in page. After they choose an account they come back to the app, signed in, with their Google name shown in the title. The first Google sign-in creates the account.
+
+If they cancel, or the account cannot be used, they return to the sign-in screen with a message at the top:
+
+- *"Google sign-in was cancelled or failed. Please try again."*
+- *"Your Google account has no verified email address."*
+- *"<email> is not allowed to use this app."*: the server can be limited to a list of email addresses.
+
+### Staying signed in and signing out
+- Signing in sets a session cookie, so refreshing the page or opening a new tab keeps the user signed in, for up to 30 days (configurable).
+- **Sign out** on the home screen ends the session and returns to the sign-in screen.
+- If the session has expired, the next action returns the user to the sign-in screen with *"Your session has expired, please sign in again."*
+- If the account's workflow has closed because it was inactive for the whole history retention period, the user sees *"Your account was closed after a period of inactivity; sign in again"*. Signing in again starts a new, empty account; for a password account, whatever password is used becomes the new password.
+
+## How a password sign-in works
+
+The password is never stored or sent to Temporal. The API turns it into a salted one-way hash (argon2id), and only that hash is kept, in the user's workflow state. Checking a password means hashing it again with the stored salt and comparing.
+
+1. The UI sends the username and password to `POST /api/auth/password` over HTTPS.
+2. The API applies the rate limit for the client's IP address.
+3. The API sends a `password_challenge` update-with-start to the user's workflow. It starts the workflow if the username is new and returns the stored hash, if any, and whether the account is locked.
+4. If the account is locked, the API refuses the sign-in.
+5. **No hash yet (new account):** the API hashes the password and sends `register_password` with the hash. The workflow rejects it if another sign-in claimed the username in the meantime.
+6. **Hash exists:** the API checks the password against the hash and reports the result with the `record_password_attempt` update.
+   - On success the workflow resets the failure count and records the login.
+   - On failure it adds one to the count. At 10 it locks the account until 10 minutes from now and resets the count.
+   - Because the workflow keeps the count and the lock, they apply across all backend replicas and are carried over on continue-as-new. Failed attempts do not count as activity, so they do not extend the history retention period.
+7. On success the API sets the session cookie and returns the user's settings, as the old login did.
+
+## How a Google sign-in works
+
+1. `GET /api/auth/google/login` redirects the browser to Google (OpenID Connect, scopes `openid email profile`).
+2. Google redirects back to `GET /api/auth/google/callback`. The API checks the response, requires a verified email and, if configured, that the email is on the allow list.
+3. The API sends the `login` update-with-start to `sight-reading-google-<email>`, sets the session cookie, and redirects to the app.
+
+## Sessions
+
+- The session is a cookie signed with a server secret. It holds only the user's workflow id, is `HttpOnly` and `SameSite=Lax`, and is `Secure` when served over HTTPS.
+- All data endpoints are under `/api/me/...` and act only on the workflow in the session. A user can never pass someone else's id.
+- Without a valid session they return 401.
+
+## Rate limiting
+Each backend instance limits password sign-in attempts per client IP address with a sliding window. The limit is configuration:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LOGIN_RATE_LIMIT_ATTEMPTS` | 10 (30 on Kubernetes) | Attempts allowed per IP address within the window; 0 turns the limit off |
+| `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | 60 | Length of the window in seconds |
+
+When the limit is reached the API answers 429 with a `Retry-After` header. This limit slows down guessing across many usernames. The per-account lockout above is the hard limit on guessing one account's password.
+
+## Configuration
+
+| Setting | Purpose |
+|---|---|
+| `SESSION_SECRET` | Key that signs session cookies. It must be the same on every backend replica. |
+| `SESSION_MAX_AGE_DAYS` | Session lifetime (default 30). |
+| `SESSION_HTTPS_ONLY` | Send the cookie only over HTTPS. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client. Google sign-in is offered only when both are set. |
+| `GOOGLE_ALLOWED_EMAILS` | Optional comma-separated allow list for Google accounts. |
+| `PUBLIC_BASE_URL` | Base of the Google redirect URI (`<PUBLIC_BASE_URL>/api/auth/google/callback`). |
+| `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | See [Rate limiting](#rate-limiting). |
+
+The lockout rule (10 failures, 10 minutes) and the password length (5 to 128 characters) are fixed in the code.

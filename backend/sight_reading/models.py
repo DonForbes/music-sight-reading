@@ -143,8 +143,15 @@ class UserState(ApiModel):
     active_test: ActiveTest | None = None
     last_test_result: TestResult | None = None
     last_login_at: datetime | None = None
+    previous_login_at: datetime | None = None
     last_activity_at: datetime | None = None
     tests_started: int = 0
+    # Username-and-password accounts only; Google accounts never have a password.
+    # Always a salted one-way hash (argon2id), computed by the API: the password itself never
+    # reaches Temporal.
+    password_hash: str | None = None
+    failed_logins: int = 0
+    locked_until: datetime | None = None
 
 
 class UserWorkflowInput(ApiModel):
@@ -165,6 +172,29 @@ class LoginResult(ApiModel):
     returning_user: bool
     last_seen_at: datetime | None
     has_history: bool
+
+
+class PasswordChallenge(ApiModel):
+    """What the API needs to check a password: the stored hash (None if not yet claimed)."""
+
+    password_hash: str | None
+    locked_until: datetime | None
+
+
+class PasswordRegistration(ApiModel):
+    user_name: str
+    password_hash: str
+
+
+class PasswordAttempt(ApiModel):
+    user_name: str
+    success: bool
+
+
+class PasswordAttemptResult(ApiModel):
+    login: LoginResult | None = None  # set when the attempt succeeded
+    attempts_remaining: int = 0
+    locked_until: datetime | None = None  # set when the account is locked
 
 
 class TestQuestion(ApiModel):

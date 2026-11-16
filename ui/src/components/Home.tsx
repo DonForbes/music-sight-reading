@@ -19,7 +19,7 @@ export function Home({ returningUser, hasHistory, onPlay, onHistory, onLogout }:
         </button>
       )}
       <button type="button" className="link" onClick={onLogout}>
-        Not you? Switch user
+        Sign out
       </button>
     </section>
   )

@@ -25,7 +25,7 @@ docker compose --profile local-temporal up -d --build --wait
 ```
 
 - App: <http://localhost:8080>
-- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<name>`)
+- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<username>`, or `sight-reading-google-<email>` for Google accounts)
 
 If a port is already in use (for example by another local Temporal server), override the host ports:
 
@@ -53,6 +53,17 @@ TEMPORAL_CONFIG=~/.config/temporalio/temporal.toml TEMPORAL_PROFILE=cloud docker
 For mTLS, use `[profile.<name>.tls]` with `client_cert_data` / `client_key_data`. The file is mounted into the container, so cert file paths would have to exist there.
 
 `docker compose down` keeps the data; `docker compose down -v` wipes it.
+
+### Sign-in
+
+Users sign in with a username and password, or with Google; see [Login in the specification](docs/specification.md#login). The settings live in `.env` (see `.env.example`):
+
+- `SESSION_SECRET`: set it (`openssl rand -base64 32`) so sign-ins survive a backend restart.
+- `LOGIN_RATE_LIMIT_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS`: password attempts allowed per client IP per window (default 10 per 60 seconds; 0 disables the limit).
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: turn on "Sign in with Google". In the [Google Cloud console](https://console.cloud.google.com/apis/credentials):
+  - Configure the OAuth consent screen. In Testing mode, add your accounts as test users.
+  - Create an OAuth client of type *Web application* with the redirect URI `http://localhost:8080/api/auth/google/callback`. Add your deployed host's `/api/auth/google/callback` URI too.
+  - Optionally restrict Google sign-in to specific emails with `GOOGLE_ALLOWED_EMAILS`.
 
 ## Develop with hot reload
 
@@ -113,37 +124,59 @@ cd ui && pnpm lint && pnpm build
    - API key: put the key in `k8s/local/temporal-secret.env` as `TEMPORAL_API_KEY=<api key>`. TLS is enabled automatically.
    - mTLS: copy the client certificate and key to `k8s/local/tls.crt` and `k8s/local/tls.key`. They are mounted at `/etc/temporal/tls`. Uncomment `TEMPORAL_TLS_CLIENT_CERT_PATH` and `TEMPORAL_TLS_CLIENT_KEY_PATH` in `temporal.env`. For a self-hosted server with a private CA, also add `ca.crt`, both in the generator's file list and as `TEMPORAL_TLS_SERVER_CA_CERT_PATH`.
 
+   **Sign-in.**
+   - `make k8s-init` creates `k8s/local/auth-secret.env` with a generated `SESSION_SECRET`. It becomes the `sight-reading-auth` Secret, shared by all backend replicas.
+   - To offer Google sign-in, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` there, and optionally `GOOGLE_ALLOWED_EMAILS`.
+   - The public URL (`PUBLIC_BASE_URL`), the HTTPS-only cookie and the rate limit are in `k8s/base/backend-config.env`. Override them in `temporal.env`.
+
    Check what will be deployed with `kubectl kustomize k8s/local`. Before committing, `git status` should show nothing under `k8s/local/` except `*.example` files.
-4. Change the Ingress host in `k8s/base/ingress.yaml` (default `sight-reading.tmprl-demo.cloud`), then apply:
+4. Change the Ingress hosts in `k8s/base/ingress.yaml` and `PUBLIC_BASE_URL` in `k8s/base/backend-config.env` (default `sight-reading.donaldforbes.com`, with a Let's Encrypt certificate from the `letsencrypt-http01` Issuer in `k8s/base/issuer.yaml`), then apply:
    ```bash
    make k8s-apply   # kubectl apply -k k8s/local
    ```
-   The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `temporal-credentials-*` and `temporal-tls-*` objects when you like.
+   The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `temporal-credentials-*`, `temporal-tls-*` and `sight-reading-auth-*` objects when you like.
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 
 ## REST API
 
-The UI calls these endpoints. Each one is a single call to the user's workflow.
+The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user's workflow, taken from the session cookie, and return `401` without one.
 
-| Method & path                                     | Temporal operation                                 |
-| ------------------------------------------------- | -------------------------------------------------- |
-| `POST /api/login` `{userName}`                    | update-with-start `login` (creates if missing)     |
-| `GET /api/users/{userId}/settings`                | query `get_settings`                               |
-| `PUT /api/users/{userId}/settings`                | update `update_settings`                           |
-| `POST /api/users/{userId}/tests`                  | update `start_test` (returns all the notes)        |
-| `POST /api/users/{userId}/tests/{testId}/answers` | update `submit_answer` (checks it, returns result) |
-| `POST /api/users/{userId}/tests/{testId}/abandon` | update `abandon_test`                              |
-| `GET /api/users/{userId}/history`                 | query `get_history`                                |
-| `GET /api/healthz`                                | liveness: the worker is running                    |
+| Method & path                                  | Temporal operation                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET /api/auth/config`                         | none: whether Google sign-in is on, and the minimum password length                  |
+| `POST /api/auth/password` `{userName, password}` | update-with-start `password_challenge`, then `register_password` or `record_password_attempt` |
+| `GET /api/auth/google/login`                   | none: redirects to Google                                                            |
+| `GET /api/auth/google/callback`                | update-with-start `login` on `sight-reading-google-<email>`                          |
+| `POST /api/auth/logout`                        | none: clears the session                                                             |
+| `GET /api/me`                                  | query `get_profile`                                                                  |
+| `GET /api/me/settings`                         | query `get_settings`                                                                 |
+| `PUT /api/me/settings`                         | update `update_settings`                                                             |
+| `POST /api/me/tests`                           | update `start_test` (returns all the notes)                                          |
+| `POST /api/me/tests/{testId}/answers`          | update `submit_answer` (checks it, returns result)                                   |
+| `POST /api/me/tests/{testId}/abandon`          | update `abandon_test`                                                                |
+| `GET /api/me/history`                          | query `get_history`                                                                  |
+| `GET /api/healthz`                             | liveness: the worker is running                                                      |
 
-A `404` means the user's workflow has closed because history retention expired; the UI then returns to the login screen. An update rejected by the workflow's validator (for example an answer sent out of order) returns `409`.
+Other status codes:
+
+- `404`: the user's workflow has closed because history retention expired. The session is cleared and the UI returns to the sign-in screen.
+- `409`: the workflow's validator rejected an update, for example an answer sent out of order.
+- Password sign-in can also return:
+  - `401`: wrong password
+  - `422`: invalid username or password
+  - `423`: account locked
+  - `429`: rate limited
 
 ## How the workflow works
 
 `backend/sight_reading/workflows.py` – `UserWorkflow`:
 
-- **Login.** Update-with-start with `WorkflowIDConflictPolicy.USE_EXISTING`, using the workflow ID `sight-reading-<name>`. Names are matched case-insensitively with whitespace collapsed. A new user gets the default settings. A *returning user* is one who logged in within the last 40 days.
+- **Login.** Update-with-start with `WorkflowIDConflictPolicy.USE_EXISTING`, using the workflow ID `sight-reading-<username>` (matched case-insensitively with whitespace collapsed) or `sight-reading-google-<email>`. A new user gets the default settings. A *returning user* is one who logged in within the last 40 days.
+- **Passwords.**
+  - The workflow stores only an argon2id hash. The API hashes and checks passwords, so the plain password never reaches Temporal.
+  - The workflow counts consecutive failures and locks the account for 10 minutes after 10 of them.
+  - See [the specification](docs/specification.md#how-a-password-sign-in-works).
 - **Tests.** `start_test` picks the notes with `workflow.random()`, so they are the same on replay. `submit_answer` scores each answer and the UI shows the result for 1 second. The last answer returns the full result: each question, its time, and a tick or cross.
 - **Timers.** The main loop waits on one deadline:
   - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.

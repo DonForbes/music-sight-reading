@@ -53,6 +53,11 @@ export interface LoginResult {
   hasHistory: boolean
 }
 
+export interface AuthConfig {
+  googleEnabled: boolean
+  minPasswordLength: number
+}
+
 export interface TestSession {
   testId: string
   startedAt: string
@@ -124,7 +129,10 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   all: 'All – 4 octaves (C2–B5)',
 }
 
-/** Thrown for any non-2xx response; `status === 404` means the user's session has expired. */
+/**
+ * Thrown for any non-2xx response. `status` 401 means the user is not signed in and 404 that
+ * their account was closed; either way they must sign in again.
+ */
 export class ApiError extends Error {
   readonly status: number
 
@@ -146,25 +154,28 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const message = typeof detail === 'string' ? detail : `Request failed (${response.status})`
     throw new ApiError(response.status, message)
   }
-  return (await response.json()) as T
+  return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-const user = (userId: string) => `/users/${encodeURIComponent(userId)}`
+/** Starts Google sign-in: a full-page navigation, which returns to the app signed in. */
+export const GOOGLE_SIGN_IN_URL = '/api/auth/google/login'
 
 export const api = {
-  login: (userName: string) => request<LoginResult>('POST', '/login', { userName }),
-  updateSettings: (userId: string, settings: Settings) =>
-    request<Settings>('PUT', `${user(userId)}/settings`, settings),
-  startTest: (userId: string) => request<TestSession>('POST', `${user(userId)}/tests`),
-  submitAnswer: (userId: string, testId: string, questionIndex: number, answer: Answer, elapsedMs: number) =>
-    request<AnswerResult>('POST', `${user(userId)}/tests/${encodeURIComponent(testId)}/answers`, {
+  authConfig: () => request<AuthConfig>('GET', '/auth/config'),
+  passwordLogin: (userName: string, password: string) =>
+    request<LoginResult>('POST', '/auth/password', { userName, password }),
+  logout: () => request<void>('POST', '/auth/logout'),
+  me: () => request<LoginResult>('GET', '/me'),
+  updateSettings: (settings: Settings) => request<Settings>('PUT', '/me/settings', settings),
+  startTest: () => request<TestSession>('POST', '/me/tests'),
+  submitAnswer: (testId: string, questionIndex: number, answer: Answer, elapsedMs: number) =>
+    request<AnswerResult>('POST', `/me/tests/${encodeURIComponent(testId)}/answers`, {
       questionIndex,
       answer,
       elapsedMs: Math.round(elapsedMs),
     }),
-  abandonTest: (userId: string, testId: string) =>
-    request<TestResult>('POST', `${user(userId)}/tests/${encodeURIComponent(testId)}/abandon`),
-  history: (userId: string) => request<HistoryResponse>('GET', `${user(userId)}/history`),
+  abandonTest: (testId: string) => request<TestResult>('POST', `/me/tests/${encodeURIComponent(testId)}/abandon`),
+  history: () => request<HistoryResponse>('GET', '/me/history'),
 }
 
 const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯', flat: '♭' }

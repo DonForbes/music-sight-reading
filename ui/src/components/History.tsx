@@ -3,7 +3,6 @@ import { api, type HistoryPoint } from '../api'
 import { LineChart } from './LineChart'
 
 interface Props {
-  userId: string
   onHome: () => void
   onPlay: () => void
   onError: (error: unknown) => void
@@ -21,12 +20,12 @@ function periodLabel(point: HistoryPoint): string {
   return point.granularity === 'week' ? `Week of ${day}` : day
 }
 
-export function History({ userId, onHome, onPlay, onError }: Props) {
+export function History({ onHome, onPlay, onError }: Props) {
   const [points, setPoints] = useState<HistoryPoint[] | null>(null)
 
   useEffect(() => {
-    api.history(userId).then((h) => setPoints(h.points), onError)
-  }, [userId, onError])
+    api.history().then((h) => setPoints(h.points), onError)
+  }, [onError])
 
   if (!points) return <p className="muted center">Loading history…</p>
 

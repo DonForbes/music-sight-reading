@@ -18,8 +18,13 @@ log = logging.getLogger(__name__)
 
 
 def workflow_id_for(user_name: str) -> str:
-    """Names are matched case-insensitively and with whitespace collapsed."""
+    """Usernames are matched case-insensitively and with whitespace collapsed."""
     return WORKFLOW_ID_PREFIX + "-".join(user_name.split()).casefold()
+
+
+def google_workflow_id_for(email: str) -> str:
+    """Google accounts are keyed by email. Usernames cannot contain "@", so these never collide."""
+    return WORKFLOW_ID_PREFIX + "google-" + email.casefold()
 
 
 async def connect(attempts: int = 30, delay_seconds: float = 2.0) -> Client:

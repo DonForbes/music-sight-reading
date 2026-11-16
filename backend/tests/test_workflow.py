@@ -22,6 +22,8 @@ from sight_reading.models import (
     Granularity,
     LoginRequest,
     LoginResult,
+    PasswordAttempt,
+    PasswordRegistration,
     Scope,
     Settings,
     SubmitAnswerRequest,
@@ -30,7 +32,7 @@ from sight_reading.models import (
 from sight_reading.keys import accidental_in_key
 from sight_reading.notes import answer_for
 from sight_reading.temporal import create_worker
-from sight_reading.workflows import UserWorkflow
+from sight_reading.workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
 
 @pytest.fixture
@@ -221,3 +223,84 @@ async def test_history_replays_deterministically(env: WorkflowEnvironment, clien
 
     replayer = Replayer(workflows=[UserWorkflow], data_converter=pydantic_data_converter)
     await replayer.replay_workflow(await handle.fetch_history())
+
+
+async def password_account(client: Client, name: str, password_hash: str = "hash") -> WorkflowHandle:
+    start = WithStartWorkflowOperation(
+        UserWorkflow.run,
+        UserWorkflowInput(user_name=name),
+        id=f"user-{name}",
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        task_queue=TASK_QUEUE,
+    )
+    challenge = await client.execute_update_with_start_workflow(
+        UserWorkflow.password_challenge, start_workflow_operation=start
+    )
+    assert challenge.password_hash is None and challenge.locked_until is None
+    handle = client.get_workflow_handle_for(UserWorkflow.run, f"user-{name}")
+    first = await handle.execute_update(
+        UserWorkflow.register_password, PasswordRegistration(user_name=name, password_hash=password_hash)
+    )
+    assert not first.returning_user
+    return handle
+
+
+async def attempt(handle: WorkflowHandle, success: bool):
+    return await handle.execute_update(
+        UserWorkflow.record_password_attempt, PasswordAttempt(user_name="x", success=success)
+    )
+
+
+async def test_password_is_claimed_once(client: Client) -> None:
+    handle = await password_account(client, "jenkins", "hash-1")
+    assert (await handle.execute_update(UserWorkflow.password_challenge)).password_hash == "hash-1"
+    with pytest.raises(WorkflowUpdateFailedError):
+        await handle.execute_update(
+            UserWorkflow.register_password, PasswordRegistration(user_name="jenkins", password_hash="hash-2")
+        )
+    # A password account can't be entered through the Google login update.
+    with pytest.raises(WorkflowUpdateFailedError):
+        await handle.execute_update(UserWorkflow.login, LoginRequest(user_name="jenkins"))
+
+
+async def test_successful_attempt_logs_in_and_resets_failures(client: Client) -> None:
+    handle = await password_account(client, "kodaly")
+    assert (await attempt(handle, False)).attempts_remaining == MAX_FAILED_LOGINS - 1
+    assert (await attempt(handle, False)).attempts_remaining == MAX_FAILED_LOGINS - 2
+    result = await attempt(handle, True)
+    assert result.login is not None and result.login.returning_user
+    assert (await handle.query(UserWorkflow.get_profile)).returning_user
+    assert (await attempt(handle, False)).attempts_remaining == MAX_FAILED_LOGINS - 1
+
+
+async def test_ten_failures_lock_the_account_for_ten_minutes(env: WorkflowEnvironment, client: Client) -> None:
+    handle = await password_account(client, "liszt")
+    for _ in range(MAX_FAILED_LOGINS - 1):
+        assert (await attempt(handle, False)).locked_until is None
+    locked = await attempt(handle, False)
+    assert locked.locked_until is not None and locked.login is None
+
+    # While locked even the right password is refused.
+    assert (await attempt(handle, True)).login is None
+    assert (await handle.execute_update(UserWorkflow.password_challenge)).locked_until == locked.locked_until
+
+    await env.sleep(LOCKOUT_DURATION + timedelta(seconds=1))
+    assert (await handle.execute_update(UserWorkflow.password_challenge)).locked_until is None
+    assert (await attempt(handle, True)).login is not None
+
+
+async def test_password_survives_continue_as_new(client: Client) -> None:
+    handle = await password_account(client, "mahler", "hash-m")
+    await attempt(handle, False)
+    first_run = (await handle.describe()).run_id
+    await handle.signal(UserWorkflow.force_continue_as_new)
+
+    latest = client.get_workflow_handle_for(UserWorkflow.run, handle.id)
+    for _ in range(50):
+        if (await latest.describe()).run_id != first_run:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("workflow did not continue as new")
+    assert (await latest.execute_update(UserWorkflow.password_challenge)).password_hash == "hash-m"
+    assert (await attempt(latest, False)).attempts_remaining == MAX_FAILED_LOGINS - 2

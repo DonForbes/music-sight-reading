@@ -1,22 +1,31 @@
 import { useState, type FormEvent } from 'react'
+import { GOOGLE_SIGN_IN_URL, type AuthConfig } from '../api'
 
 interface Props {
-  onLogin: (name: string) => Promise<void>
+  /** Null until loaded; Google sign-in is only offered once the backend says it is configured. */
+  config: AuthConfig | null
+  onLogin: (userName: string, password: string) => Promise<void>
 }
 
-export function Login({ onLogin }: Props) {
-  const [name, setName] = useState('')
+const DEFAULT_MIN_PASSWORD_LENGTH = 5
+
+export function Login({ config, onLogin }: Props) {
+  const [userName, setUserName] = useState('')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const minLength = config?.minPasswordLength ?? DEFAULT_MIN_PASSWORD_LENGTH
+  const valid = userName.trim() !== '' && !userName.includes('@') && password.length >= minLength
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      await onLogin(name.trim())
+      await onLogin(userName.trim(), password)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Login failed')
+      setError(e instanceof Error ? e.message : 'Sign-in failed')
+      setPassword('')
       setBusy(false)
     }
   }
@@ -26,20 +35,46 @@ export function Login({ onLogin }: Props) {
       <h1>Sight Reading</h1>
       <p className="muted">Learn to name notes on the stave, against the clock.</p>
       <form onSubmit={submit} className="stack">
-        <label htmlFor="name">Your name</label>
+        <label htmlFor="username">Username</label>
         <input
-          id="name"
+          id="username"
           autoFocus
           autoComplete="username"
           maxLength={50}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
+          value={userName}
+          onChange={(e) => setUserName(e.target.value)}
         />
-        <button type="submit" className="primary" disabled={busy || name.trim() === ''}>
-          {busy ? 'Logging in…' : 'Login'}
+        {userName.includes('@') && <p className="error small">Usernames cannot contain @.</p>}
+        <label htmlFor="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          maxLength={128}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <p className="muted small">
+          New here? Choose a username and a password of at least {minLength} characters to create your account. Coming
+          back? Use the same username and password as before.
+        </p>
+        <button type="submit" className="primary" disabled={busy || !valid}>
+          {busy ? 'Signing in…' : 'Sign in'}
         </button>
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
       </form>
+      {config?.googleEnabled && (
+        <>
+          <p className="divider muted small">or</p>
+          <button type="button" className="secondary" onClick={() => window.location.assign(GOOGLE_SIGN_IN_URL)}>
+            Sign in with Google
+          </button>
+        </>
+      )}
     </main>
   )
 }

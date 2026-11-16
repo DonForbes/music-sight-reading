@@ -37,6 +37,10 @@ spec:
             - secretRef:
                 name: temporal-credentials
                 optional: true
+            # Session key and Google OAuth client, from the k8s/local overlay (see the README).
+            - secretRef:
+                name: sight-reading-auth
+                optional: true
           env:
             - name: PORT
               value: "8000"

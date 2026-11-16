@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { api, ApiError, type LoginResult, type Settings, type TestResult } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, type AuthConfig, type LoginResult, type Settings, type TestResult } from './api'
 import { Game } from './components/Game'
 import { Header } from './components/Header'
 import { History } from './components/History'
@@ -11,24 +11,26 @@ import { applyMode, loadMode, type Mode } from './theme'
 
 type Screen = { name: 'home' } | { name: 'game'; run: number } | { name: 'results'; result: TestResult } | { name: 'history' }
 
-const SESSION_KEY = 'sight-reading-user'
-
-function loadSession(): LoginResult | null {
-  const stored = sessionStorage.getItem(SESSION_KEY)
-  return stored ? (JSON.parse(stored) as LoginResult) : null
+/** Google sign-in failures come back as /?login_error=…; show the message once and tidy the URL. */
+function takeLoginError(): string | null {
+  const params = new URLSearchParams(window.location.search)
+  const message = params.get('login_error')
+  if (message !== null) window.history.replaceState(null, '', window.location.pathname)
+  return message
 }
 
 export default function App() {
-  const [user, setUserState] = useState<LoginResult | null>(loadSession)
+  // undefined while checking the session cookie, null when signed out.
+  const [user, setUser] = useState<LoginResult | null | undefined>(undefined)
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null)
   const [screen, setScreen] = useState<Screen>({ name: 'home' })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [mode, setModeState] = useState<Mode>(loadMode)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(takeLoginError)
 
-  const setUser = useCallback((next: LoginResult | null) => {
-    if (next) sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
-    else sessionStorage.removeItem(SESSION_KEY)
-    setUserState(next)
+  useEffect(() => {
+    api.me().then(setUser, () => setUser(null))
+    api.authConfig().then(setAuthConfig, () => undefined)
   }, [])
 
   const setMode = useCallback((next: Mode) => {
@@ -36,34 +38,36 @@ export default function App() {
     setModeState(next)
   }, [])
 
-  const login = useCallback(
-    async (name: string) => {
-      setUser(await api.login(name))
-      setScreen({ name: 'home' })
-      setError(null)
-    },
-    [setUser],
-  )
+  const login = useCallback(async (userName: string, password: string) => {
+    setUser(await api.passwordLogin(userName, password))
+    setScreen({ name: 'home' })
+    setError(null)
+  }, [])
 
-  // A 404 means the workflow closed (history retention expired), so send the user back to log in.
-  const handleError = useCallback(
-    (e: unknown) => {
-      if (e instanceof ApiError && e.status === 404) {
-        setUser(null)
-        setError('Your session has expired, please log in again.')
-      } else {
-        setError(e instanceof Error ? e.message : 'Something went wrong')
-      }
-      setScreen({ name: 'home' })
-    },
-    [setUser],
-  )
+  const logout = useCallback(async () => {
+    await api.logout().catch(() => undefined)
+    setUser(null)
+  }, [])
+
+  // 401: the session cookie expired or was cleared; 404: the account closed after the history
+  // retention period. Either way the user has to sign in again.
+  const handleError = useCallback((e: unknown) => {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 404)) {
+      setUser(null)
+      setError(e.status === 401 ? 'Your session has expired, please sign in again.' : e.message)
+    } else {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    }
+    setScreen({ name: 'home' })
+  }, [])
+
+  if (user === undefined) return <p className="muted center">Loading…</p>
 
   if (!user) {
     return (
       <>
         {error && <p className="banner">{error}</p>}
-        <Login onLogin={login} />
+        <Login config={authConfig} onLogin={login} />
       </>
     )
   }
@@ -71,10 +75,10 @@ export default function App() {
   async function saveSettings(settings: Settings) {
     if (!user) return
     try {
-      const saved = await api.updateSettings(user.userId, settings)
+      const saved = await api.updateSettings(settings)
       setUser({ ...user, settings: saved })
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) handleError(e)
+      if (e instanceof ApiError && (e.status === 401 || e.status === 404)) handleError(e)
       throw e
     }
   }
@@ -101,13 +105,12 @@ export default function App() {
             hasHistory={user.hasHistory}
             onPlay={play}
             onHistory={history}
-            onLogout={() => setUser(null)}
+            onLogout={logout}
           />
         )}
         {screen.name === 'game' && (
           <Game
             key={screen.run}
-            userId={user.userId}
             onComplete={(result) => {
               if (result.recorded) setUser({ ...user, hasHistory: true })
               setScreen({ name: 'results', result })
@@ -118,7 +121,7 @@ export default function App() {
         )}
         {screen.name === 'results' && <Results result={screen.result} onHome={home} onHistory={history} />}
         {screen.name === 'history' && (
-          <History userId={user.userId} onHome={home} onPlay={play} onError={handleError} />
+          <History onHome={home} onPlay={play} onError={handleError} />
         )}
       </main>
       <SettingsDialog

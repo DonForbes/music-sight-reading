@@ -15,7 +15,6 @@ const LETTERS: Letter[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
 const FEEDBACK_MS = 1000
 
 interface Props {
-  userId: string
   onComplete: (result: TestResult) => void
   onQuit: () => void
   onError: (error: unknown) => void
@@ -27,7 +26,7 @@ interface Feedback {
   correctAnswer: Answer
 }
 
-export function Game({ userId, onComplete, onQuit, onError }: Props) {
+export function Game({ onComplete, onQuit, onError }: Props) {
   const [session, setSession] = useState<TestSession | null>(null)
   const [index, setIndex] = useState(0)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
@@ -37,14 +36,14 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    api.startTest(userId).then(
+    api.startTest().then(
       (s) => !cancelled && setSession(s),
       (e) => !cancelled && onError(e),
     )
     return () => {
       cancelled = true
     }
-  }, [userId, onError])
+  }, [onError])
 
   // Tick a visible stopwatch while the current question is unanswered.
   useEffect(() => {
@@ -70,7 +69,7 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
     const elapsedMs = performance.now() - shownAt.current
     setBusy(true)
     try {
-      const result = await api.submitAnswer(userId, session.testId, question.index, answer, elapsedMs)
+      const result = await api.submitAnswer(session.testId, question.index, answer, elapsedMs)
       setFeedback({ chosen: answer, correct: result.correct, correctAnswer: result.correctAnswer })
       setTimeout(() => {
         if (result.testComplete && result.result) {
@@ -89,7 +88,7 @@ export function Game({ userId, onComplete, onQuit, onError }: Props) {
   }
 
   async function quit() {
-    if (session) await api.abandonTest(userId, session.testId).catch(() => undefined)
+    if (session) await api.abandonTest(session.testId).catch(() => undefined)
     onQuit()
   }
 

@@ -75,6 +75,10 @@ k8s-init: ## Create the git-ignored k8s/local overlay from its examples (keeps e
 		if [ -e "$${f%.example}" ]; then echo "exists: $${f%.example}"; \
 		else cp "$$f" "$${f%.example}" && echo "created: $${f%.example}"; fi; \
 	done
+	@if grep -q '^SESSION_SECRET=$$' k8s/local/auth-secret.env; then \
+		sed -i.bak "s|^SESSION_SECRET=$$|SESSION_SECRET=$$(openssl rand -base64 32)|" k8s/local/auth-secret.env && \
+		rm k8s/local/auth-secret.env.bak && echo "generated: SESSION_SECRET in k8s/local/auth-secret.env"; \
+	fi
 
 k8s-apply: ## Deploy to the current kubectl context with the k8s/local overlay
 	kubectl apply -k k8s/local

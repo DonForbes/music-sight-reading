@@ -42,6 +42,17 @@ services:
       TEMPORAL_NAMESPACE:
       TEMPORAL_API_KEY:
       TASK_QUEUE: sight-reading
+      # Sign-in (see .env.example). Without SESSION_SECRET, sessions end when the backend restarts.
+      SESSION_SECRET:
+      SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      PUBLIC_BASE_URL:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      GOOGLE_ALLOWED_EMAILS:
+      LOGIN_RATE_LIMIT_ATTEMPTS: ${LOGIN_RATE_LIMIT_ATTEMPTS:-10}
+      LOGIN_RATE_LIMIT_WINDOW_SECONDS: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:-60}
+      # Only nginx can reach the backend; trust its X-Forwarded-For so the rate limit sees client IPs.
+      FORWARDED_ALLOW_IPS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
     volumes:
       - ${TEMPORAL_CONFIG:-./temporal.toml}:/run/config/temporal.toml:ro
     expose:

@@ -240,6 +240,21 @@ select {
   gap: 0.75rem;
 }
 
+/* "or" between the password form and the Google button, with a rule either side. */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
 .banner {
   margin: 0;
   padding: 0.75rem 1rem;

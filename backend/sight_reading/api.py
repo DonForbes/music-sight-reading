@@ -1,14 +1,25 @@
-"""REST API used by the UI. Every endpoint maps onto an update or query of UserWorkflow."""
+"""REST API used by the UI. Every endpoint maps onto an update or query of UserWorkflow.
+
+Users sign in with a username and password or with Google; either way the API then sets a
+signed session cookie holding their workflow ID, and every /api/me endpoint acts on that
+workflow only.
+"""
 
 import asyncio
 import logging
+import math
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from authlib.integrations.starlette_client import OAuth, OAuthError
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field
+from starlette.middleware.sessions import SessionMiddleware
 from temporalio.client import (
     Client,
     WithStartWorkflowOperation,
@@ -19,6 +30,8 @@ from temporalio.client import (
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.service import RPCError, RPCStatusCode
 
+from .auth import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password, verify_password
+from .config import Config
 from .models import (
     AbandonTestRequest,
     Answer,
@@ -27,16 +40,24 @@ from .models import (
     HistoryResponse,
     LoginRequest,
     LoginResult,
+    PasswordAttempt,
+    PasswordRegistration,
     Settings,
     SubmitAnswerRequest,
     TestResult,
     TestSession,
     UserWorkflowInput,
 )
-from .temporal import TASK_QUEUE, connect, create_worker, workflow_id_for
-from .workflows import UserWorkflow
+from .ratelimit import RateLimiter
+from .temporal import TASK_QUEUE, connect, create_worker, google_workflow_id_for, workflow_id_for
+from .workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
+
+config = Config.from_env()
+if not config.session_secret:
+    log.warning("SESSION_SECRET is not set: using a random one, so sessions end when the backend restarts")
 
 
 @asynccontextmanager
@@ -53,6 +74,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Sight Reading API", lifespan=lifespan)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=config.session_secret or secrets.token_urlsafe(32),
+    session_cookie="sight_reading_session",
+    max_age=config.session_max_age_days * 24 * 60 * 60,
+    same_site="lax",
+    https_only=config.session_https_only,
+)
+app.state.login_limiter = RateLimiter(config.login_rate_limit_attempts, config.login_rate_limit_window_seconds)
+
+oauth = OAuth()
+if config.google_enabled:
+    oauth.register(
+        "google",
+        client_id=config.google_client_id,
+        client_secret=config.google_client_secret,
+        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid email profile"},
+    )
 
 
 def get_client(request: Request) -> Client:
@@ -66,10 +106,39 @@ def user_handle(client: Client, user_id: str) -> WorkflowHandle[UserWorkflow, No
     return client.get_workflow_handle_for(UserWorkflow.run, user_id)
 
 
+def current_user(request: Request, client: ClientDep) -> WorkflowHandle[UserWorkflow, None]:
+    """The signed-in user's workflow, from the session cookie."""
+    workflow_id = request.session.get("workflow_id")
+    if not workflow_id:
+        raise HTTPException(401, "Please sign in")
+    return user_handle(client, workflow_id)
+
+
+UserDep = Annotated[WorkflowHandle[UserWorkflow, None], Depends(current_user)]
+
+
+def start_operation(workflow_id: str, user_name: str) -> WithStartWorkflowOperation:
+    """Starts the user's workflow if it is not already running."""
+    return WithStartWorkflowOperation(
+        UserWorkflow.run,
+        UserWorkflowInput(user_name=user_name),
+        id=workflow_id,
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        task_queue=TASK_QUEUE,
+    )
+
+
+def sign_in(request: Request, login: LoginResult) -> None:
+    request.session.clear()
+    request.session["workflow_id"] = login.user_id
+
+
 @app.exception_handler(RPCError)
-async def rpc_error_handler(_: Request, err: RPCError) -> JSONResponse:
+async def rpc_error_handler(request: Request, err: RPCError) -> JSONResponse:
     if err.status == RPCStatusCode.NOT_FOUND:
-        return JSONResponse({"detail": "User not found or session expired; log in again"}, 404)
+        # The workflow closed (history retention expired), so the session is no longer valid.
+        request.session.clear()
+        return JSONResponse({"detail": "Your account was closed after a period of inactivity; sign in again"}, 404)
     return JSONResponse({"detail": err.message}, 502)
 
 
@@ -90,42 +159,161 @@ async def healthz(request: Request) -> dict[str, str]:
     return {"status": "ok"}
 
 
-class LoginBody(ApiModel):
+# ----- sign-in -----
+
+
+class AuthConfig(ApiModel):
+    google_enabled: bool
+    min_password_length: int
+
+
+@app.get("/api/auth/config")
+async def auth_config() -> AuthConfig:
+    """Tells the sign-in screen which options to offer."""
+    return AuthConfig(google_enabled=config.google_enabled, min_password_length=MIN_PASSWORD_LENGTH)
+
+
+class PasswordLoginBody(ApiModel):
     user_name: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
 
 
-@app.post("/api/login")
-async def login(body: LoginBody, client: ClientDep) -> LoginResult:
-    """Starts the user's workflow if needed (update-with-start) and returns their settings."""
+def locked_error(locked_until: datetime) -> HTTPException:
+    minutes = max(1, math.ceil((locked_until - datetime.now(UTC)).total_seconds() / 60))
+    return HTTPException(
+        423,
+        f"Too many incorrect passwords: this account is locked. Try again in {minutes} minute"
+        + ("s" if minutes != 1 else ""),
+    )
+
+
+@app.post("/api/auth/password")
+async def password_login(body: PasswordLoginBody, request: Request, client: ClientDep) -> LoginResult:
+    """Signs in with a username and password, creating the account if the username is new.
+
+    The workflow holds the password's argon2id hash and counts failures; the API hashes and
+    checks the password itself, so the password is never sent to Temporal.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = request.app.state.login_limiter.hit(client_ip)
+    if retry_after is not None:
+        seconds = math.ceil(retry_after)
+        raise HTTPException(
+            429, f"Too many sign-in attempts. Try again in {seconds} seconds", headers={"Retry-After": str(seconds)}
+        )
+
     user_name = " ".join(body.user_name.split())
     if not user_name:
-        raise HTTPException(422, "Name must not be blank")
+        raise HTTPException(422, "Username must not be blank")
+    if "@" in user_name:
+        raise HTTPException(422, "Usernames cannot contain @")
+
     workflow_id = workflow_id_for(user_name)
-    start = WithStartWorkflowOperation(
-        UserWorkflow.run,
-        UserWorkflowInput(user_name=user_name),
-        id=workflow_id,
-        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
-        task_queue=TASK_QUEUE,
+    challenge = await client.execute_update_with_start_workflow(
+        UserWorkflow.password_challenge, start_workflow_operation=start_operation(workflow_id, user_name)
     )
-    return await client.execute_update_with_start_workflow(
-        UserWorkflow.login, LoginRequest(user_name=user_name), start_workflow_operation=start
+    if challenge.locked_until is not None:
+        raise locked_error(challenge.locked_until)
+
+    handle = user_handle(client, workflow_id)
+    # Hashing is deliberately slow, so keep it off the event loop.
+    if challenge.password_hash is None:
+        password_hash = await asyncio.to_thread(hash_password, body.password)
+        login = await handle.execute_update(
+            UserWorkflow.register_password, PasswordRegistration(user_name=user_name, password_hash=password_hash)
+        )
+    else:
+        matched = await asyncio.to_thread(verify_password, challenge.password_hash, body.password)
+        attempt = await handle.execute_update(
+            UserWorkflow.record_password_attempt, PasswordAttempt(user_name=user_name, success=matched)
+        )
+        if attempt.locked_until is not None:
+            raise locked_error(attempt.locked_until)
+        if attempt.login is None:
+            detail = "Incorrect password for that username. If you are new, choose a different username."
+            if attempt.attempts_remaining <= MAX_FAILED_LOGINS // 2:
+                lockout_minutes = int(LOCKOUT_DURATION.total_seconds() // 60)
+                detail += (
+                    f" {attempt.attempts_remaining} more incorrect attempt"
+                    f"{'s' if attempt.attempts_remaining != 1 else ''} will lock the account"
+                    f" for {lockout_minutes} minutes."
+                )
+            raise HTTPException(401, detail)
+        login = attempt.login
+
+    sign_in(request, login)
+    return login
+
+
+def login_error_redirect(message: str) -> RedirectResponse:
+    return RedirectResponse("/?" + urlencode({"login_error": message}), 303)
+
+
+@app.get("/api/auth/google/login")
+async def google_login(request: Request) -> Response:
+    """Sends the browser to Google; Google returns it to google_callback."""
+    if not config.google_enabled:
+        raise HTTPException(404, "Google sign-in is not configured")
+    if config.public_base_url:
+        redirect_uri = config.public_base_url + app.url_path_for("google_callback")
+    else:
+        redirect_uri = str(request.url_for("google_callback"))
+    return await oauth.google.authorize_redirect(request, redirect_uri)
+
+
+@app.get("/api/auth/google/callback", name="google_callback")
+async def google_callback(request: Request, client: ClientDep) -> RedirectResponse:
+    if not config.google_enabled:
+        raise HTTPException(404, "Google sign-in is not configured")
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except OAuthError as err:
+        log.warning("Google sign-in failed: %s", err.description or err.error)
+        return login_error_redirect("Google sign-in was cancelled or failed. Please try again.")
+
+    info = token.get("userinfo") or {}
+    email = info.get("email")
+    if not email or not info.get("email_verified"):
+        return login_error_redirect("Your Google account has no verified email address.")
+    if config.google_allowed_emails and email.casefold() not in config.google_allowed_emails:
+        return login_error_redirect(f"{email} is not allowed to use this app.")
+
+    user_name = " ".join((info.get("name") or email).split())[:50]
+    login = await client.execute_update_with_start_workflow(
+        UserWorkflow.login,
+        LoginRequest(user_name=user_name),
+        start_workflow_operation=start_operation(google_workflow_id_for(email), user_name),
     )
+    sign_in(request, login)
+    return RedirectResponse("/", 303)
 
 
-@app.get("/api/users/{user_id}/settings")
-async def get_settings(user_id: str, client: ClientDep) -> Settings:
-    return await user_handle(client, user_id).query(UserWorkflow.get_settings)
+@app.post("/api/auth/logout", status_code=204)
+async def logout(request: Request) -> None:
+    request.session.clear()
 
 
-@app.put("/api/users/{user_id}/settings")
-async def update_settings(user_id: str, settings: Settings, client: ClientDep) -> Settings:
-    return await user_handle(client, user_id).execute_update(UserWorkflow.update_settings, settings)
+# ----- the signed-in user's data -----
 
 
-@app.post("/api/users/{user_id}/tests")
-async def start_test(user_id: str, client: ClientDep) -> TestSession:
-    return await user_handle(client, user_id).execute_update(UserWorkflow.start_test)
+@app.get("/api/me")
+async def get_me(user: UserDep) -> LoginResult:
+    return await user.query(UserWorkflow.get_profile)
+
+
+@app.get("/api/me/settings")
+async def get_settings(user: UserDep) -> Settings:
+    return await user.query(UserWorkflow.get_settings)
+
+
+@app.put("/api/me/settings")
+async def update_settings(settings: Settings, user: UserDep) -> Settings:
+    return await user.execute_update(UserWorkflow.update_settings, settings)
+
+
+@app.post("/api/me/tests")
+async def start_test(user: UserDep) -> TestSession:
+    return await user.execute_update(UserWorkflow.start_test)
 
 
 class AnswerBody(ApiModel):
@@ -134,19 +322,17 @@ class AnswerBody(ApiModel):
     elapsed_ms: int = Field(ge=0)
 
 
-@app.post("/api/users/{user_id}/tests/{test_id}/answers")
-async def submit_answer(user_id: str, test_id: str, body: AnswerBody, client: ClientDep) -> AnswerResult:
+@app.post("/api/me/tests/{test_id}/answers")
+async def submit_answer(test_id: str, body: AnswerBody, user: UserDep) -> AnswerResult:
     request = SubmitAnswerRequest(test_id=test_id, **body.model_dump())
-    return await user_handle(client, user_id).execute_update(UserWorkflow.submit_answer, request)
+    return await user.execute_update(UserWorkflow.submit_answer, request)
 
 
-@app.post("/api/users/{user_id}/tests/{test_id}/abandon")
-async def abandon_test(user_id: str, test_id: str, client: ClientDep) -> TestResult:
-    return await user_handle(client, user_id).execute_update(
-        UserWorkflow.abandon_test, AbandonTestRequest(test_id=test_id)
-    )
+@app.post("/api/me/tests/{test_id}/abandon")
+async def abandon_test(test_id: str, user: UserDep) -> TestResult:
+    return await user.execute_update(UserWorkflow.abandon_test, AbandonTestRequest(test_id=test_id))
 
 
-@app.get("/api/users/{user_id}/history")
-async def get_history(user_id: str, client: ClientDep) -> HistoryResponse:
-    return await user_handle(client, user_id).query(UserWorkflow.get_history)
+@app.get("/api/me/history")
+async def get_history(user: UserDep) -> HistoryResponse:
+    return await user.query(UserWorkflow.get_history)

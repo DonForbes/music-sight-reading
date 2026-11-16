@@ -16,6 +16,11 @@ configMapGenerator:
     envs:
       - temporal.env
 secretGenerator:
+  # Sign-in: the session cookie key and the optional Google OAuth client (auth-secret.env).
+  # Required: without it each backend replica signs cookies with its own random key.
+  - name: sight-reading-auth
+    envs:
+      - auth-secret.env
   # Temporal Cloud with an API key: uncomment and fill in temporal-secret.env.
   #- name: temporal-credentials
   #  envs:

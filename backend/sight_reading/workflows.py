@@ -17,6 +17,10 @@ with workflow.unsafe.imports_passed_through():
         HistoryResponse,
         LoginRequest,
         LoginResult,
+        PasswordAttempt,
+        PasswordAttemptResult,
+        PasswordChallenge,
+        PasswordRegistration,
         Settings,
         SubmitAnswerRequest,
         TestOutcome,
@@ -31,6 +35,9 @@ with workflow.unsafe.imports_passed_through():
     from .summary import summarise, to_points
 
 RETURNING_USER_WINDOW = timedelta(days=40)
+# Consecutive wrong passwords that lock an account, and for how long.
+MAX_FAILED_LOGINS = 10
+LOCKOUT_DURATION = timedelta(minutes=10)
 
 
 @workflow.defn
@@ -94,19 +101,49 @@ class UserWorkflow:
 
     @workflow.update
     def login(self, request: LoginRequest) -> LoginResult:
-        now = workflow.now()
-        last_seen = self._state.last_login_at
-        self._state.last_login_at = now
-        self._state.user_name = request.user_name
-        self._touch()
-        return LoginResult(
-            user_id=workflow.info().workflow_id,
-            user_name=self._state.user_name,
-            settings=self._state.settings,
-            returning_user=last_seen is not None and now - last_seen <= RETURNING_USER_WINDOW,
-            last_seen_at=last_seen,
-            has_history=bool(self._state.history),
-        )
+        """Sign-in for accounts the API has already authenticated (Google)."""
+        return self._login(request.user_name)
+
+    @login.validator
+    def _validate_login(self, request: LoginRequest) -> None:
+        if self._state.password_hash is not None:
+            raise ApplicationError("This account signs in with a password", type="PasswordRequired")
+
+    @workflow.update
+    def password_challenge(self) -> PasswordChallenge:
+        """Step one of a password sign-in: the API checks the password against this hash."""
+        return PasswordChallenge(password_hash=self._state.password_hash, locked_until=self._locked_until())
+
+    @workflow.update
+    def register_password(self, request: PasswordRegistration) -> LoginResult:
+        """Claims an account that has no password yet (a new username)."""
+        self._state.password_hash = request.password_hash
+        self._state.failed_logins = 0
+        return self._login(request.user_name)
+
+    @register_password.validator
+    def _validate_register_password(self, request: PasswordRegistration) -> None:
+        if self._state.password_hash is not None:
+            raise ApplicationError("That username has just been taken", type="UsernameTaken")
+
+    @workflow.update
+    def record_password_attempt(self, attempt: PasswordAttempt) -> PasswordAttemptResult:
+        """Step two: the API reports whether the password matched; repeated failures lock the account."""
+        locked_until = self._locked_until()
+        if locked_until is not None:
+            return PasswordAttemptResult(locked_until=locked_until)
+        if attempt.success:
+            self._state.failed_logins = 0
+            return PasswordAttemptResult(login=self._login(attempt.user_name), attempts_remaining=MAX_FAILED_LOGINS)
+
+        # Failures don't count as activity, so they don't keep an idle account alive.
+        self._state.failed_logins += 1
+        if self._state.failed_logins >= MAX_FAILED_LOGINS:
+            workflow.logger.info("Too many failed logins, locking account")
+            self._state.failed_logins = 0
+            self._state.locked_until = workflow.now() + LOCKOUT_DURATION
+            return PasswordAttemptResult(locked_until=self._state.locked_until)
+        return PasswordAttemptResult(attempts_remaining=MAX_FAILED_LOGINS - self._state.failed_logins)
 
     @workflow.update
     def update_settings(self, settings: Settings) -> Settings:
@@ -197,6 +234,11 @@ class UserWorkflow:
     # ----- queries -----
 
     @workflow.query
+    def get_profile(self) -> LoginResult:
+        """The signed-in user's details, as returned by their latest login."""
+        return self._login_result(self._state.previous_login_at)
+
+    @workflow.query
     def get_settings(self) -> Settings:
         return self._state.settings
 
@@ -209,6 +251,29 @@ class UserWorkflow:
         return self._state.active_test
 
     # ----- helpers -----
+
+    def _login(self, user_name: str) -> LoginResult:
+        self._state.previous_login_at = self._state.last_login_at
+        self._state.last_login_at = workflow.now()
+        self._state.user_name = user_name
+        self._touch()
+        return self._login_result(self._state.previous_login_at)
+
+    def _login_result(self, last_seen: datetime | None) -> LoginResult:
+        return LoginResult(
+            user_id=workflow.info().workflow_id,
+            user_name=self._state.user_name,
+            settings=self._state.settings,
+            returning_user=last_seen is not None
+            and self._state.last_login_at is not None
+            and self._state.last_login_at - last_seen <= RETURNING_USER_WINDOW,
+            last_seen_at=last_seen,
+            has_history=bool(self._state.history),
+        )
+
+    def _locked_until(self) -> datetime | None:
+        until = self._state.locked_until
+        return until if until is not None and until > workflow.now() else None
 
     def _touch(self) -> None:
         self._state.last_activity_at = workflow.now()
