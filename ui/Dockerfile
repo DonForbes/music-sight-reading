@@ -19,5 +19,7 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # host:port of the backend service; nginx's entrypoint substitutes it into the template.
 ENV API_UPSTREAM=backend:8000
+# Have the entrypoint set NGINX_LOCAL_RESOLVERS from /etc/resolv.conf for the template's resolver.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=10s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

@@ -30,8 +30,9 @@ spec:
               containerPort: 8080
           env:
             # Only used if /api requests reach nginx; the Ingress normally routes them straight to the backend.
+            # Fully qualified: nginx's resolver does not apply the pod's DNS search domains.
             - name: API_UPSTREAM
-              value: sight-reading-backend:8000
+              value: sight-reading-backend.sight-reading.svc.cluster.local:8000
           readinessProbe:
             httpGet:
               path: /healthz
