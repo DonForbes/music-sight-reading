@@ -1,0 +1,16 @@
+# Let's Encrypt issuer using HTTP-01, for hosts whose DNS is not in the cluster's Route53
+# zone (the cluster-wide `letsencrypt` ClusterIssuer only solves DNS-01 for tmprl-demo.cloud).
+# The challenge is served through Traefik on port 80, so the host must already resolve to it.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt-http01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-http01-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

@@ -1,16 +1,22 @@
-# Routed by the Traefik ingress controller. Change the host to your DNS name; to enable TLS,
-# add a `tls:` section (e.g. with cert-manager) or annotate for Traefik's certResolver.
+# Routed by the Traefik ingress controller. Each host needs a DNS record pointing at the
+# Traefik load balancer. TLS for sight-reading.donaldforbes.com comes from cert-manager via
+# the letsencrypt-http01 Issuer (issuer.yaml), which creates and renews sight-reading-tls.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: sight-reading
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    cert-manager.io/issuer: letsencrypt-http01
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - sight-reading.donaldforbes.com
+      secretName: sight-reading-tls
   rules:
-    - host: sight-reading.tmprl-demo.cloud
-      http:
+    - host: sight-reading.donaldforbes.com
+      http: &paths
         paths:
           - path: /api
             pathType: Prefix
@@ -26,3 +32,5 @@ spec:
                 name: sight-reading-ui
                 port:
                   name: http
+    - host: sight-reading.tmprl-demo.cloud
+      http: *paths
