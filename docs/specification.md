@@ -87,9 +87,9 @@ Users can sign in in two ways: with a **username and password**, or with their *
 | Account type | Workflow id | Example |
 |---|---|---|
 | Username and password | `sight-reading-<username>` (lower case, spaces become `-`) | `sight-reading-clara-schumann` |
-| Google | `sight-reading-google-<email>` (lower case) | `sight-reading-google-clara@example.com` |
+| Google | `sight-reading-google@<first 128 bits of the HMAC-SHA256 of the lower-case email, in lower-case base32>` | `sight-reading-google@h4fqx2…k7ma` |
 
-Usernames may not contain `@`, so a username can never produce the same id as a Google account.
+The Google id is a hash keyed with `GOOGLE_ID_SECRET`, so email addresses never appear in Temporal and cannot be confirmed by hashing a guessed address. Usernames may not contain `@`, so a username can never produce the same id as a Google account.
 
 ## User experience
 
@@ -148,7 +148,7 @@ The password is never stored or sent to Temporal. The API turns it into a salted
 
 1. `GET /api/auth/google/login` redirects the browser to Google (OpenID Connect, scopes `openid email profile`).
 2. Google redirects back to `GET /api/auth/google/callback`. The API checks the response, requires a verified email and, if configured, that the email is on the allow list.
-3. The API sends the `login` update-with-start to `sight-reading-google-<email>`, sets the session cookie, and redirects to the app.
+3. The API sends the `login` update-with-start to `sight-reading-google@<hash>`, sets the session cookie, and redirects to the app. If the Google account has no display name, the part of the email before the `@` is used.
 
 ## Sessions
 

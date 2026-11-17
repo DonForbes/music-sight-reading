@@ -1,0 +1,660 @@
+openapi: 3.1.0
+info:
+  title: Sight Reading API
+  version: "1.0"
+  description: |
+    REST API behind the Sight Reading UI. Users sign in, choose practice settings, take timed
+    note-reading tests on the grand staff, and review their progress over time.
+
+    **How it works.** Each user is a long-running Temporal workflow (`UserWorkflow`). Every
+    endpoint under `/api/me` is a thin wrapper over a workflow *query* (reads) or *update*
+    (writes), so all of a user's state - settings, the test in progress, history - lives in that
+    workflow. The backend is a FastAPI app (`backend/sight_reading/api.py`) that also hosts the
+    Temporal worker.
+
+    **Authentication.** Signing in sets a signed session cookie, `sight_reading_session`, holding
+    the user's workflow ID. Every `/api/me` endpoint requires it. The cookie is `SameSite=Lax`,
+    `HttpOnly`, and lasts `SESSION_MAX_AGE_DAYS` (default 30) days.
+
+    **Field names** in JSON are camelCase. Request bodies also accept snake_case.
+
+    **Errors** use FastAPI's shape: `{"detail": "<message>"}`, or for request validation errors
+    (422) `{"detail": [<ValidationError>, ...]}`.
+servers:
+  - url: http://localhost:8080
+    description: Local Docker Compose (nginx in front of the backend)
+  - url: https://sight-reading.donaldforbes.com
+    description: Production
+tags:
+  - name: Health
+    description: Liveness of the backend and its embedded Temporal worker.
+  - name: Auth
+    description: Sign-in with username/password or Google, and sign-out.
+  - name: Profile
+    description: The signed-in user's profile and practice settings.
+  - name: Tests
+    description: Start a test, answer its questions one by one, or abandon it.
+  - name: History
+    description: Accuracy and speed over time, for progress charts.
+
+paths:
+  /api/healthz:
+    get:
+      tags: [Health]
+      operationId: healthz
+      summary: Health check
+      description: Returns `ok` while the backend's Temporal worker is running. Used by container health checks.
+      responses:
+        "200":
+          description: Healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/auth/config:
+    get:
+      tags: [Auth]
+      operationId: authConfig
+      summary: Sign-in options
+      description: Tells the sign-in screen whether to offer Google sign-in and how long a password must be.
+      responses:
+        "200":
+          description: Sign-in options.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthConfig" }
+
+  /api/auth/password:
+    post:
+      tags: [Auth]
+      operationId: passwordLogin
+      summary: Sign in or register with a username and password
+      description: |
+        Signs in, **creating the account if the username is new** (the first password used claims
+        it). On success, sets the session cookie.
+
+        - Usernames match case-insensitively with whitespace collapsed, and cannot contain `@`.
+        - The password is hashed with argon2id in the API process; it never reaches Temporal.
+        - Rate limited per client IP (default 10 attempts per 60 seconds per backend replica).
+        - After 10 wrong passwords in a row the account locks for 10 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordLoginBody" }
+            example: { userName: Ada Lovelace, password: correct-horse }
+      responses:
+        "200":
+          description: Signed in. The response sets the `sight_reading_session` cookie.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: The signed session cookie.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "401":
+          description: |
+            Wrong password for an existing username. When half or fewer of the allowed attempts
+            remain, the message says how many are left before the account locks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                detail: Incorrect password for that username. If you are new, choose a different username.
+        "409":
+          description: Someone else claimed this new username at the same moment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: That username has just been taken }
+        "422":
+          description: Invalid body, a blank username, or a username containing `@`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/HTTPValidationError"
+        "423":
+          description: The account is locked after too many wrong passwords.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                detail: "Too many incorrect passwords: this account is locked. Try again in 7 minutes"
+        "429":
+          description: Too many sign-in attempts from this IP address.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+              description: Seconds to wait before trying again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: Too many sign-in attempts. Try again in 42 seconds }
+        "502":
+          $ref: "#/components/responses/TemporalError"
+
+  /api/auth/google/login:
+    get:
+      tags: [Auth]
+      operationId: googleLogin
+      summary: Start Google sign-in
+      description: |
+        Browser navigation, not an XHR call. Redirects to Google's OAuth consent screen, which
+        returns the browser to `/api/auth/google/callback`. Only available when
+        `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_ID_SECRET` are configured.
+      responses:
+        "302":
+          description: Redirect to Google.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        "404":
+          description: Google sign-in is not configured.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/auth/google/callback:
+    get:
+      tags: [Auth]
+      operationId: googleCallback
+      summary: Google sign-in callback
+      description: |
+        Where Google returns the browser after consent. Requires a verified email address and,
+        if `GOOGLE_ALLOWED_EMAILS` is set, an email on that list. Google accounts are keyed by
+        an HMAC of the email (`sight-reading-google@<hash>`), so addresses never appear in
+        Temporal and never collide with username/password accounts.
+
+        Always redirects back to the app: to `/` on success (with the session cookie set), or to
+        `/?login_error=<message>` on failure.
+      parameters:
+        - { name: code, in: query, schema: { type: string }, description: OAuth authorization code from Google. }
+        - { name: state, in: query, schema: { type: string }, description: "OAuth state, checked against the session." }
+      responses:
+        "303":
+          description: Redirect to `/` (signed in) or `/?login_error=...` (failed).
+          headers:
+            Location: { schema: { type: string } }
+            Set-Cookie: { schema: { type: string }, description: Set on success. }
+        "404":
+          description: Google sign-in is not configured.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Sign out
+      description: Clears the session cookie. Succeeds even when not signed in.
+      responses:
+        "204":
+          description: Signed out.
+
+  /api/me:
+    get:
+      tags: [Profile]
+      operationId: getMe
+      summary: Current user
+      description: The signed-in user's profile and settings. The UI calls this on load to restore a session.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The user's profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResult" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+  /api/me/settings:
+    get:
+      tags: [Profile]
+      operationId: getSettings
+      summary: Get practice settings
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The user's settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+    put:
+      tags: [Profile]
+      operationId: updateSettings
+      summary: Replace practice settings
+      description: |
+        Replaces all settings; omitted fields reset to their defaults. Applies to the next test
+        started, not one in progress.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: The saved settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+  /api/me/tests:
+    post:
+      tags: [Tests]
+      operationId: startTest
+      summary: Start a test
+      description: |
+        Starts a new test using the user's current settings and returns every question up
+        front. If a test is already in progress it is abandoned first.
+
+        If sharps or flats are enabled, the test uses a random key signature from the user's
+        grade or below, and notes take their accidental from that key. The test times out if no
+        answer arrives within `questionTimeoutSeconds`.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The new test.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestSession" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+  /api/me/tests/{testId}/answers:
+    post:
+      tags: [Tests]
+      operationId: submitAnswer
+      summary: Answer a question
+      description: |
+        Answers the next question. Questions must be answered in order, starting at 0. Returns
+        whether the answer was right, the correct answer, and, after the last question, the
+        test's result. `elapsedMs` is capped at the question timeout.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/TestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerBody" }
+            example: { questionIndex: 0, answer: { letter: F, accidental: sharp }, elapsedMs: 2350 }
+      responses:
+        "200":
+          description: The marked answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnswerResult" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "409":
+          description: |
+            The test is not in progress (finished, timed out, abandoned, or replaced by a newer
+            one), or `questionIndex` is not the next unanswered question.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                notActive: { value: { detail: Test test-3 is not in progress } }
+                outOfOrder: { value: { detail: "Expected an answer to question 2, got 4" } }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+  /api/me/tests/{testId}/abandon:
+    post:
+      tags: [Tests]
+      operationId: abandonTest
+      summary: Abandon a test
+      description: |
+        Ends the test early. It is kept in history only if more than one question was answered
+        (see `recorded` in the result).
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/TestId"
+      responses:
+        "200":
+          description: The abandoned test's result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "409":
+          description: The test is not in progress.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: Test test-3 is not in progress }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+  /api/me/history:
+    get:
+      tags: [History]
+      operationId: getHistory
+      summary: Progress history
+      description: |
+        Accuracy and average answer time over time, oldest first. Recent points are single
+        tests; older ones are rolled up into days and then weeks to keep the workflow's state
+        small. History is kept for `historyRetentionDays` after the user's last activity.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The user's history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistoryResponse" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+        "502": { $ref: "#/components/responses/TemporalError" }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sight_reading_session
+      description: Signed session cookie set by `POST /api/auth/password` or the Google callback.
+
+  parameters:
+    TestId:
+      name: testId
+      in: path
+      required: true
+      description: ID returned by `POST /api/me/tests`, e.g. `test-3`.
+      schema: { type: string }
+
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotSignedIn:
+      description: No valid session cookie.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: Please sign in }
+    AccountClosed:
+      description: |
+        The user's workflow has ended (the account was idle for longer than its history
+        retention). The session cookie is cleared; the user must sign in again.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: Your account was closed after a period of inactivity; sign in again }
+    ValidationFailed:
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/HTTPValidationError" }
+    TemporalError:
+      description: The backend could not reach Temporal or Temporal returned an error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items: { $ref: "#/components/schemas/ValidationError" }
+
+    ValidationError:
+      type: object
+      required: [loc, msg, type]
+      properties:
+        loc:
+          type: array
+          items: { anyOf: [{ type: string }, { type: integer }] }
+        msg: { type: string }
+        type: { type: string }
+
+    AuthConfig:
+      type: object
+      required: [googleEnabled, minPasswordLength]
+      properties:
+        googleEnabled: { type: boolean, description: Whether to show the Google sign-in button. }
+        minPasswordLength: { type: integer, example: 5 }
+
+    PasswordLoginBody:
+      type: object
+      required: [userName, password]
+      properties:
+        userName: { type: string, minLength: 1, maxLength: 50, description: Must not contain `@`. }
+        password: { type: string, minLength: 5, maxLength: 128, format: password }
+
+    LoginResult:
+      type: object
+      description: The signed-in user's profile.
+      required: [userId, userName, settings, returningUser, lastSeenAt, hasHistory]
+      properties:
+        userId: { type: string, description: "The user's workflow ID.", example: sight-reading-ada-lovelace }
+        userName: { type: string, example: Ada Lovelace }
+        settings: { $ref: "#/components/schemas/Settings" }
+        returningUser: { type: boolean, description: False on the account's first sign-in. }
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+          description: The previous sign-in, or null on the first.
+        hasHistory: { type: boolean, description: Whether any tests have been recorded. }
+
+    Settings:
+      type: object
+      description: Practice settings. Every field is optional on input and defaults as shown.
+      properties:
+        numQuestions: { type: integer, minimum: 3, maximum: 20, default: 10 }
+        scope: { $ref: "#/components/schemas/Scope" }
+        includeSharps: { type: boolean, default: false, description: Allow key signatures with sharps. }
+        includeFlats: { type: boolean, default: false, description: Allow key signatures with flats. }
+        questionTimeoutSeconds:
+          type: integer
+          minimum: 180
+          maximum: 1000
+          default: 300
+          description: A test times out if no answer arrives within this many seconds.
+        historyRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 30
+          description: Days of inactivity after which the account and its history are closed.
+        gradeLevel:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 5
+          description: Music exam grade; limits key signatures to those introduced at this grade or below.
+
+    Scope:
+      type: string
+      description: |
+        Which notes questions are drawn from (scientific pitch, middle C = C4):
+
+        | Value | Range |
+        |---|---|
+        | `bass_treble` | G2-C4 on the bass clef and C4-F5 on the treble clef |
+        | `bass` | G2-C4, bass clef |
+        | `treble` | C4-F5, treble clef |
+        | `great_octave` | C2-B2 |
+        | `small_octave` | C3-B3 |
+        | `one_lined_octave` | C4-B4 |
+        | `two_lined_octave` | C5-B5 |
+        | `all` | C2-B5 |
+      enum: [bass_treble, bass, treble, great_octave, small_octave, one_lined_octave, two_lined_octave, all]
+      default: bass_treble
+
+    Letter:
+      type: string
+      enum: [A, B, C, D, E, F, G]
+
+    Accidental:
+      type: string
+      enum: [natural, sharp, flat]
+      default: natural
+
+    Note:
+      type: object
+      description: A note to identify, as shown on the staff.
+      required: [letter, octave, clef]
+      properties:
+        letter: { $ref: "#/components/schemas/Letter" }
+        accidental: { $ref: "#/components/schemas/Accidental" }
+        octave: { type: integer, description: "Scientific pitch octave; middle C is C4.", example: 4 }
+        clef: { type: string, enum: [treble, bass] }
+
+    KeySignature:
+      type: object
+      required: [tonic, mode, fifths]
+      properties:
+        tonic: { $ref: "#/components/schemas/Letter" }
+        tonicAccidental: { $ref: "#/components/schemas/Accidental" }
+        mode: { type: string, enum: [major, minor] }
+        fifths:
+          type: integer
+          minimum: -7
+          maximum: 7
+          description: Number of sharps when positive, flats when negative (as in MusicXML).
+      example: { tonic: D, tonicAccidental: natural, mode: major, fifths: 2 }
+
+    Answer:
+      type: object
+      required: [letter]
+      properties:
+        letter: { $ref: "#/components/schemas/Letter" }
+        accidental: { $ref: "#/components/schemas/Accidental" }
+
+    AnswerBody:
+      type: object
+      required: [questionIndex, answer, elapsedMs]
+      properties:
+        questionIndex: { type: integer, minimum: 0, description: Must be the next unanswered question. }
+        answer: { $ref: "#/components/schemas/Answer" }
+        elapsedMs: { type: integer, minimum: 0, description: Time the user took to answer. }
+
+    TestQuestion:
+      type: object
+      required: [index, note]
+      properties:
+        index: { type: integer, minimum: 0 }
+        note: { $ref: "#/components/schemas/Note" }
+
+    TestSession:
+      type: object
+      description: A newly started test with all its questions.
+      required: [testId, startedAt, questionTimeoutSeconds, includeSharps, includeFlats, questions]
+      properties:
+        testId: { type: string, example: test-3 }
+        startedAt: { type: string, format: date-time }
+        questionTimeoutSeconds: { type: integer }
+        includeSharps: { type: boolean }
+        includeFlats: { type: boolean }
+        keySignature:
+          description: The test's key, or null when neither sharps nor flats are enabled.
+          oneOf:
+            - $ref: "#/components/schemas/KeySignature"
+            - type: "null"
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/TestQuestion" }
+
+    AnsweredQuestion:
+      type: object
+      required: [index, note, answer, correct, elapsedMs]
+      properties:
+        index: { type: integer }
+        note: { $ref: "#/components/schemas/Note" }
+        answer: { $ref: "#/components/schemas/Answer" }
+        correct: { type: boolean }
+        elapsedMs: { type: integer, description: Capped at the question timeout. }
+
+    AnswerResult:
+      type: object
+      required: [questionIndex, correct, correctAnswer, testComplete]
+      properties:
+        questionIndex: { type: integer }
+        correct: { type: boolean }
+        correctAnswer: { $ref: "#/components/schemas/Answer" }
+        testComplete: { type: boolean, description: True after the last question. }
+        result:
+          description: The test's result, set only when `testComplete` is true.
+          oneOf:
+            - $ref: "#/components/schemas/TestResult"
+            - type: "null"
+
+    TestOutcome:
+      type: string
+      enum: [completed, timed_out, abandoned]
+
+    TestResult:
+      type: object
+      description: Summary of a finished test.
+      required:
+        [testId, startedAt, completedAt, outcome, totalQuestions, questions, accuracy, averageTimeMs, recorded]
+      properties:
+        testId: { type: string }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        outcome: { $ref: "#/components/schemas/TestOutcome" }
+        totalQuestions: { type: integer }
+        questions:
+          type: array
+          description: The answered questions only.
+          items: { $ref: "#/components/schemas/AnsweredQuestion" }
+        accuracy: { type: number, minimum: 0, maximum: 1, description: Fraction correct of the answered questions. }
+        averageTimeMs: { type: number }
+        recorded:
+          type: boolean
+          description: False when an abandoned or timed-out test had one answer or fewer and was discarded.
+
+    Granularity:
+      type: string
+      enum: [test, day, week]
+      description: Whether a history point is one test or a day/week of tests rolled up.
+
+    HistoryPoint:
+      type: object
+      required: [periodStart, granularity, tests, questionsAnswered, accuracy, averageTimeMs]
+      properties:
+        periodStart: { type: string, format: date-time }
+        granularity: { $ref: "#/components/schemas/Granularity" }
+        tests: { type: integer }
+        questionsAnswered: { type: integer }
+        accuracy: { type: number, minimum: 0, maximum: 1 }
+        averageTimeMs: { type: number }
+
+    HistoryResponse:
+      type: object
+      required: [userName, points]
+      properties:
+        userName: { type: string }
+        points:
+          type: array
+          description: Oldest first.
+          items: { $ref: "#/components/schemas/HistoryPoint" }

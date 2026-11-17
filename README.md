@@ -25,7 +25,7 @@ docker compose --profile local-temporal up -d --build --wait
 ```
 
 - App: <http://localhost:8080>
-- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<username>`, or `sight-reading-google-<email>` for Google accounts)
+- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<username>`, or `sight-reading-google@<hash of the email>` for Google accounts)
 
 If a port is already in use (for example by another local Temporal server), override the host ports:
 
@@ -60,7 +60,7 @@ Users sign in with a username and password, or with Google; see [Login in the sp
 
 - `SESSION_SECRET`: set it (`openssl rand -base64 32`) so sign-ins survive a backend restart.
 - `LOGIN_RATE_LIMIT_ATTEMPTS` / `LOGIN_RATE_LIMIT_WINDOW_SECONDS`: password attempts allowed per client IP per window (default 10 per 60 seconds; 0 disables the limit).
-- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: turn on "Sign in with Google". In the [Google Cloud console](https://console.cloud.google.com/apis/credentials):
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_ID_SECRET`: turn on "Sign in with Google". `GOOGLE_ID_SECRET` (`openssl rand -base64 32`) keys the hash of each user's email that names their workflow; never change it, or every Google user loses their account. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials):
   - Configure the OAuth consent screen. In Testing mode, add your accounts as test users.
   - Create an OAuth client of type *Web application* with the redirect URI `http://localhost:8080/api/auth/google/callback`. Add your deployed host's `/api/auth/google/callback` URI too.
   - Optionally restrict Google sign-in to specific emails with `GOOGLE_ALLOWED_EMAILS`.
@@ -125,7 +125,7 @@ cd ui && pnpm lint && pnpm build
    - mTLS: copy the client certificate and key to `k8s/local/tls.crt` and `k8s/local/tls.key`. They are mounted at `/etc/temporal/tls`. Uncomment `TEMPORAL_TLS_CLIENT_CERT_PATH` and `TEMPORAL_TLS_CLIENT_KEY_PATH` in `temporal.env`. For a self-hosted server with a private CA, also add `ca.crt`, both in the generator's file list and as `TEMPORAL_TLS_SERVER_CA_CERT_PATH`.
 
    **Sign-in.**
-   - `make k8s-init` creates `k8s/local/auth-secret.env` with a generated `SESSION_SECRET`. It becomes the `sight-reading-auth` Secret, shared by all backend replicas.
+   - `make k8s-init` creates `k8s/local/auth-secret.env` with a generated `SESSION_SECRET` and `GOOGLE_ID_SECRET` (and adds any that are missing from an existing file). It becomes the `sight-reading-auth` Secret, shared by all backend replicas.
    - To offer Google sign-in, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` there, and optionally `GOOGLE_ALLOWED_EMAILS`.
    - The public URL (`PUBLIC_BASE_URL`), the HTTPS-only cookie and the rate limit are in `k8s/base/backend-config.env`. Override them in `temporal.env`.
 
@@ -147,7 +147,7 @@ The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user'
 | `GET /api/auth/config`                         | none: whether Google sign-in is on, and the minimum password length                  |
 | `POST /api/auth/password` `{userName, password}` | update-with-start `password_challenge`, then `register_password` or `record_password_attempt` |
 | `GET /api/auth/google/login`                   | none: redirects to Google                                                            |
-| `GET /api/auth/google/callback`                | update-with-start `login` on `sight-reading-google-<email>`                          |
+| `GET /api/auth/google/callback`                | update-with-start `login` on `sight-reading-google@<hash>`                           |
 | `POST /api/auth/logout`                        | none: clears the session                                                             |
 | `GET /api/me`                                  | query `get_profile`                                                                  |
 | `GET /api/me/settings`                         | query `get_settings`                                                                 |
@@ -172,7 +172,7 @@ Other status codes:
 
 `backend/sight_reading/workflows.py` – `UserWorkflow`:
 
-- **Login.** Update-with-start with `WorkflowIDConflictPolicy.USE_EXISTING`, using the workflow ID `sight-reading-<username>` (matched case-insensitively with whitespace collapsed) or `sight-reading-google-<email>`. A new user gets the default settings. A *returning user* is one who logged in within the last 40 days.
+- **Login.** Update-with-start with `WorkflowIDConflictPolicy.USE_EXISTING`, using the workflow ID `sight-reading-<username>` (matched case-insensitively with whitespace collapsed) or `sight-reading-google@<128-bit HMAC-SHA256 of the email, in lower-case base32>`. A new user gets the default settings. A *returning user* is one who logged in within the last 40 days.
 - **Passwords.**
   - The workflow stores only an argon2id hash. The API hashes and checks passwords, so the plain password never reaches Temporal.
   - The workflow counts consecutive failures and locks the account for 10 minutes after 10 of them.

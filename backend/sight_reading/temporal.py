@@ -1,6 +1,9 @@
 """Temporal client/worker wiring shared by the API process and tests."""
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import logging
 import os
 
@@ -22,9 +25,14 @@ def workflow_id_for(user_name: str) -> str:
     return WORKFLOW_ID_PREFIX + "-".join(user_name.split()).casefold()
 
 
-def google_workflow_id_for(email: str) -> str:
-    """Google accounts are keyed by email. Usernames cannot contain "@", so these never collide."""
-    return WORKFLOW_ID_PREFIX + "google-" + email.casefold()
+def google_workflow_id_for(email: str, secret: str) -> str:
+    """Google accounts are keyed by an HMAC of the email, so the address never appears in Temporal.
+
+    Usernames cannot contain "@", so these never collide with username accounts.
+    """
+    # 128 bits of the HMAC, in lower-case base32 without padding: 26 characters.
+    digest = hmac.new(secret.encode(), email.casefold().encode(), hashlib.sha256).digest()[:16]
+    return WORKFLOW_ID_PREFIX + "google@" + base64.b32encode(digest).decode().rstrip("=").lower()
 
 
 async def connect(attempts: int = 30, delay_seconds: float = 2.0) -> Client:

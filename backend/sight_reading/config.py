@@ -25,6 +25,9 @@ class Config:
     public_base_url: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
+    # Keys the hash of the email that names each Google account's workflow, so addresses never
+    # appear in Temporal. Changing it cuts every Google user off from their account.
+    google_id_secret: str = ""
     # Empty: any Google account with a verified email may sign in.
     google_allowed_emails: frozenset[str] = frozenset()
     # Password sign-in attempts allowed per client IP within the window; 0 disables the limit.
@@ -33,7 +36,7 @@ class Config:
 
     @property
     def google_enabled(self) -> bool:
-        return bool(self.google_client_id and self.google_client_secret)
+        return bool(self.google_client_id and self.google_client_secret and self.google_id_secret)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Config":
@@ -49,6 +52,7 @@ class Config:
             public_base_url=get("PUBLIC_BASE_URL").rstrip("/"),
             google_client_id=get("GOOGLE_CLIENT_ID"),
             google_client_secret=get("GOOGLE_CLIENT_SECRET"),
+            google_id_secret=get("GOOGLE_ID_SECRET"),
             google_allowed_emails=frozenset(
                 email.strip().casefold() for email in get("GOOGLE_ALLOWED_EMAILS").split(",") if email.strip()
             ),

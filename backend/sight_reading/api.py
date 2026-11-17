@@ -58,6 +58,8 @@ log = logging.getLogger(__name__)
 config = Config.from_env()
 if not config.session_secret:
     log.warning("SESSION_SECRET is not set: using a random one, so sessions end when the backend restarts")
+if config.google_client_id and config.google_client_secret and not config.google_id_secret:
+    log.warning("GOOGLE_ID_SECRET is not set: Google sign-in is turned off")
 
 
 @asynccontextmanager
@@ -278,11 +280,11 @@ async def google_callback(request: Request, client: ClientDep) -> RedirectRespon
     if config.google_allowed_emails and email.casefold() not in config.google_allowed_emails:
         return login_error_redirect(f"{email} is not allowed to use this app.")
 
-    user_name = " ".join((info.get("name") or email).split())[:50]
+    user_name = " ".join((info.get("name") or email.partition("@")[0]).split())[:50]
     login = await client.execute_update_with_start_workflow(
         UserWorkflow.login,
         LoginRequest(user_name=user_name),
-        start_workflow_operation=start_operation(google_workflow_id_for(email), user_name),
+        start_workflow_operation=start_operation(google_workflow_id_for(email, config.google_id_secret), user_name),
     )
     sign_in(request, login)
     return RedirectResponse("/", 303)

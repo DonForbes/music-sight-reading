@@ -8,8 +8,9 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
 from sight_reading.api import app
+from sight_reading.config import Config
 from sight_reading.ratelimit import RateLimiter
-from sight_reading.temporal import TASK_QUEUE, create_worker
+from sight_reading.temporal import TASK_QUEUE, create_worker, google_workflow_id_for, workflow_id_for
 from sight_reading.workflows import MAX_FAILED_LOGINS
 
 
@@ -88,3 +89,22 @@ async def test_sign_in_attempts_are_rate_limited(api: httpx.AsyncClient) -> None
 async def test_google_is_offered_only_when_configured(api: httpx.AsyncClient) -> None:
     assert (await api.get("/api/auth/config")).json() == {"googleEnabled": False, "minPasswordLength": 5}
     assert (await api.get("/api/auth/google/login")).status_code == 404
+
+
+def test_google_workflow_id_hides_the_email() -> None:
+    workflow_id = google_workflow_id_for("Clara@Example.com", "key")
+    assert workflow_id == google_workflow_id_for("clara@example.com", "key")
+    assert workflow_id != google_workflow_id_for("clara@example.com", "other key")
+    assert "clara" not in workflow_id and "example" not in workflow_id
+    # 128 bits of the HMAC in lower-case base32.
+    digest = workflow_id.rpartition("@")[2]
+    assert len(digest) == 26 and set(digest) <= set("abcdefghijklmnopqrstuvwxyz234567")
+    # Usernames cannot contain "@", so no username maps onto a Google account.
+    assert "@" in workflow_id.removeprefix(workflow_id_for(""))
+
+
+def test_google_needs_the_id_secret() -> None:
+    env = {"GOOGLE_CLIENT_ID": "id", "GOOGLE_CLIENT_SECRET": "secret"}
+    assert not Config.from_env(env).google_enabled
+    assert Config.from_env(env | {"GOOGLE_ID_SECRET": "key"}).google_enabled
+

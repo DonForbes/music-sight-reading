@@ -13,6 +13,7 @@ dist/
 .env
 .DS_Store
 .screenshots/
+client_secret_697620213882-o8js7dgf5qk307553dper22b8qqijirv.apps.googleusercontent.com.json
 
 # Archify delivery receipts
 docs/*.finalize*.json
