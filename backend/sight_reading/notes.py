@@ -10,6 +10,7 @@ from .keys import accidental_in_key
 from .models import Accidental, Answer, Clef, KeySignature, Note, Scope, Settings
 
 LETTERS = ("C", "D", "E", "F", "G", "A", "B")
+SIGNS: tuple[Accidental, ...] = ("natural", "sharp", "flat")
 
 # Spellings that are theoretically valid but confusing for beginners. Some keys
 # (F♯ major, E♭ minor) produce E♯ or C♭, so those stave positions are skipped.
@@ -55,8 +56,27 @@ def allowed_accidentals(settings: Settings) -> list[Accidental]:
     return accidentals
 
 
+def _with_accidentals(letter: str, octave: int, clef: Clef, key: KeySignature | None) -> list[Note]:
+    """The plain note, plus the note with each sign that means something beside it.
+
+    A sign repeating what the key signature (or its absence) already gives the note is left out,
+    so a natural sign only appears on a note the key makes sharp or flat.
+    """
+    in_key = accidental_in_key(key, letter) if key is not None else "natural"
+    notes = [Note(letter=letter, accidental=in_key, octave=octave, clef=clef)]
+    notes += [
+        Note(letter=letter, accidental=sign, octave=octave, clef=clef, shown_accidental=sign)
+        for sign in SIGNS
+        if sign != in_key
+    ]
+    return notes
+
+
 def _candidates(settings: Settings, key: KeySignature | None) -> list[Note]:
     scope = SCOPE_RANGES[settings.scope]
+    if settings.include_accidentals:
+        notes = [note for letter, octave, clef in scope for note in _with_accidentals(letter, octave, clef, key)]
+        return [n for n in notes if (n.letter, n.accidental) not in EXCLUDED_SPELLINGS]
     if key is not None:
         notes = [
             Note(letter=letter, octave=octave, clef=clef, accidental=accidental_in_key(key, letter))
@@ -76,7 +96,8 @@ def pick_notes(settings: Settings, rng: Random, key: KeySignature | None = None)
     """Pick ``settings.num_questions`` notes, dealt like a shuffled deck.
 
     With a key signature every stave position in the scope is a candidate and
-    its sharp or flat comes from the key. Every candidate is shown once before
+    its sharp or flat comes from the key. With accidentals each position is also
+    a candidate with each sign that can be drawn beside it. Every candidate is shown once before
     any is repeated; when the deck runs out it is reshuffled for another pass.
     The same note never appears twice in a row, including across passes.
     """

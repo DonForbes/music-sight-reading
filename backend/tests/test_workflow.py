@@ -26,6 +26,7 @@ from sight_reading.models import (
     PasswordRegistration,
     Scope,
     Settings,
+    StartTestRequest,
     SubmitAnswerRequest,
     UserWorkflowInput,
 )
@@ -73,6 +74,12 @@ async def answer(handle: WorkflowHandle, test_id: str, index: int, ans: Answer, 
     )
 
 
+async def play(handle: WorkflowHandle, request: StartTestRequest | None = None) -> None:
+    session = await handle.execute_update(UserWorkflow.start_test, request)
+    for q in session.questions:
+        await answer(handle, session.test_id, q.index, answer_for(q.note), elapsed_ms=2000)
+
+
 async def test_login_creates_then_reuses_workflow(client: Client) -> None:
     first, handle = await login(client, "ada")
     assert first.settings == Settings()
@@ -109,6 +116,38 @@ async def test_complete_test_is_recorded(client: Client) -> None:
     history = await handle.query(UserWorkflow.get_history)
     assert len(history.points) == 1
     assert history.points[0].accuracy == 0.75
+
+
+async def test_summary_tracks_totals_and_daily_streaks(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "joplin")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=3))
+    await play(handle)
+    await play(handle)
+    summary = await handle.query(UserWorkflow.get_summary)
+    assert (summary.tests, summary.questions_answered, summary.correct) == (2, 6, 6)
+    assert summary.total_time_ms == 12_000
+    assert (summary.current_streak, summary.max_streak) == (1, 1)
+
+    await env.sleep(timedelta(days=1))
+    await play(handle)
+    await env.sleep(timedelta(days=1))
+    await play(handle)
+    summary = await handle.query(UserWorkflow.get_summary)
+    assert (summary.current_streak, summary.max_streak) == (3, 3)
+
+    await env.sleep(timedelta(days=2))
+    await play(handle, StartTestRequest(utc_offset_minutes=-300))
+    summary = await handle.query(UserWorkflow.get_summary)
+    assert (summary.tests, summary.current_streak, summary.max_streak) == (5, 1, 3)
+    assert summary.utc_offset_minutes == -300
+
+
+async def test_unrecorded_test_does_not_count(client: Client) -> None:
+    _, handle = await login(client, "kodaly")
+    session = await handle.execute_update(UserWorkflow.start_test)
+    await handle.execute_update(UserWorkflow.abandon_test, AbandonTestRequest(test_id=session.test_id))
+    summary = await handle.query(UserWorkflow.get_summary)
+    assert (summary.tests, summary.current_streak, summary.last_played_on) == (0, 0, None)
 
 
 async def test_sharps_use_a_key_signature_for_the_whole_test(client: Client) -> None:
@@ -188,6 +227,9 @@ async def test_continue_as_new_keeps_settings_and_summarises(client: Client) -> 
     history = await latest.query(UserWorkflow.get_history)
     assert sum(p.tests for p in history.points) == 4
     assert any(p.granularity == Granularity.DAY for p in history.points)
+    summary = await latest.query(UserWorkflow.get_summary)
+    assert summary.tests == 4
+    assert summary.current_streak == 1
 
 
 async def test_force_continue_as_new_keeps_state(client: Client) -> None:

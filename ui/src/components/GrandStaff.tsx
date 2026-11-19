@@ -14,6 +14,7 @@ const MAX_SCALE = 1.8
 const WIDTH_TRIM_PX = 30
 
 const VEXFLOW_ACCIDENTAL = { natural: '', sharp: '#', flat: 'b' } as const
+const VEXFLOW_SIGN = { natural: 'n', sharp: '#', flat: 'b' } as const
 
 /** VexFlow key spec, e.g. 'F#', 'Bbm'. */
 function vexflowKey(key: KeySignature): string {
@@ -22,7 +23,7 @@ function vexflowKey(key: KeySignature): string {
 
 interface Props {
   note: Note
-  /** When set, the note's sharp or flat comes from the key signature rather than being drawn on the note. */
+  /** When set, the note's sharp or flat comes from the key signature unless the note shows its own sign. */
   keySignature?: KeySignature | null
   /** Called once the note has been drawn, so the answer timer starts when it is visible. */
   onDrawn?: () => void
@@ -63,7 +64,9 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
       duration: 'q',
       auto_stem: true,
     })
-    if (accidental && !keySignature) staveNote.addModifier(new Accidental(accidental), 0)
+    // Tests from before accidentals existed drew a sharp or flat on the note whenever there was no key.
+    const sign = note.shownAccidental ?? (keySignature || note.accidental === 'natural' ? null : note.accidental)
+    if (sign) staveNote.addModifier(new Accidental(VEXFLOW_SIGN[sign]), 0)
     Formatter.FormatAndDraw(context, note.clef === 'treble' ? treble : bass, [staveNote])
 
     onDrawn?.()

@@ -40,6 +40,8 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
     }
   }, [open, settings, mode])
 
+  // A key signature is used whenever sharps or flats are chosen; unticking both turns it off.
+  const keySignature = draft.includeSharps || draft.includeFlats
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }))
 
   async function submit(event: FormEvent) {
@@ -122,18 +124,38 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
         <label className="check">
           <input
             type="checkbox"
-            checked={draft.includeSharps}
-            onChange={(e) => update('includeSharps', e.target.checked)}
+            checked={keySignature}
+            onChange={(e) => setDraft((d) => ({ ...d, includeSharps: e.target.checked, includeFlats: e.target.checked }))}
           />
-          Include sharps
+          Key signature
         </label>
+        {keySignature && (
+          <div className="sub-options">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.includeSharps}
+                onChange={(e) => update('includeSharps', e.target.checked)}
+              />
+              Sharps
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.includeFlats}
+                onChange={(e) => update('includeFlats', e.target.checked)}
+              />
+              Flats
+            </label>
+          </div>
+        )}
         <label className="check">
           <input
             type="checkbox"
-            checked={draft.includeFlats}
-            onChange={(e) => update('includeFlats', e.target.checked)}
+            checked={draft.includeAccidentals}
+            onChange={(e) => update('includeAccidentals', e.target.checked)}
           />
-          Include flats
+          Accidentals <small className="muted">(random ♯, ♭ and ♮ beside notes)</small>
         </label>
         {numberField('questionTimeoutSeconds', 'Question time-out', 'seconds, 180–1000')}
         {numberField('historyRetentionDays', 'History retention', 'days, 1–90')}

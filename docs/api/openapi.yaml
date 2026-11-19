@@ -268,7 +268,16 @@ paths:
         If sharps or flats are enabled, the test uses a random key signature from the user's
         grade or below, and notes take their accidental from that key. The test times out if no
         answer arrives within `questionTimeoutSeconds`.
+
+        The optional body gives the player's time zone, which decides the local day the test
+        counts towards for the practice streak. Without it, UTC is used.
       security: [{ sessionCookie: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartTestRequest" }
+            example: { utcOffsetMinutes: -300 }
       responses:
         "200":
           description: The new test.
@@ -277,6 +286,7 @@ paths:
               schema: { $ref: "#/components/schemas/TestSession" }
         "401": { $ref: "#/components/responses/NotSignedIn" }
         "404": { $ref: "#/components/responses/AccountClosed" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
         "502": { $ref: "#/components/responses/TemporalError" }
 
   /api/me/tests/{testId}/answers:
@@ -361,6 +371,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HistoryResponse" }
+        "401": { $ref: "#/components/responses/NotSignedIn" }
+        "404": { $ref: "#/components/responses/AccountClosed" }
+
+  /api/me/summary:
+    get:
+      tags: [History]
+      operationId: getSummary
+      summary: Practice summary
+      description: |
+        Totals over every recorded test, and the daily practice streak. A day counts once at
+        least one test is recorded on it, in the player's local time. The current streak goes
+        back to 0 once a whole day passes without a test; the best streak is kept.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The user's practice summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
         "401": { $ref: "#/components/responses/NotSignedIn" }
         "404": { $ref: "#/components/responses/AccountClosed" }
         "502": { $ref: "#/components/responses/TemporalError" }
@@ -473,6 +502,10 @@ components:
         scope: { $ref: "#/components/schemas/Scope" }
         includeSharps: { type: boolean, default: false, description: Allow key signatures with sharps. }
         includeFlats: { type: boolean, default: false, description: Allow key signatures with flats. }
+        includeAccidentals:
+          type: boolean
+          default: false
+          description: Draw random sharps, flats and naturals beside some notes, on top of any key signature.
         questionTimeoutSeconds:
           type: integer
           minimum: 180
@@ -525,9 +558,16 @@ components:
       required: [letter, octave, clef]
       properties:
         letter: { $ref: "#/components/schemas/Letter" }
-        accidental: { $ref: "#/components/schemas/Accidental" }
+        accidental:
+          $ref: "#/components/schemas/Accidental"
+          description: The note's pitch spelling, which is the correct answer.
         octave: { type: integer, description: "Scientific pitch octave; middle C is C4.", example: 4 }
         clef: { type: string, enum: [treble, bass] }
+        shownAccidental:
+          description: The sign drawn beside the note, overriding the key signature; null for no sign.
+          oneOf:
+            - $ref: "#/components/schemas/Accidental"
+            - type: "null"
 
     KeySignature:
       type: object
@@ -558,6 +598,16 @@ components:
         answer: { $ref: "#/components/schemas/Answer" }
         elapsedMs: { type: integer, minimum: 0, description: Time the user took to answer. }
 
+    StartTestRequest:
+      type: object
+      properties:
+        utcOffsetMinutes:
+          type: integer
+          minimum: -840
+          maximum: 840
+          default: 0
+          description: Minutes east of UTC, e.g. -300 for New York in winter.
+
     TestQuestion:
       type: object
       required: [index, note]
@@ -575,6 +625,7 @@ components:
         questionTimeoutSeconds: { type: integer }
         includeSharps: { type: boolean }
         includeFlats: { type: boolean }
+        includeAccidentals: { type: boolean, description: "Notes may show their own sign, so answers may need any accidental." }
         keySignature:
           description: The test's key, or null when neither sharps nor flats are enabled.
           oneOf:
@@ -658,3 +709,18 @@ components:
           type: array
           description: Oldest first.
           items: { $ref: "#/components/schemas/HistoryPoint" }
+
+    Summary:
+      type: object
+      required: [tests, questionsAnswered, accuracy, averageTimeMs, currentStreak, maxStreak, lastPlayedOn]
+      properties:
+        tests: { type: integer, description: Recorded tests in total. }
+        questionsAnswered: { type: integer }
+        accuracy: { type: number, minimum: 0, maximum: 1 }
+        averageTimeMs: { type: number, description: Average time per answer. }
+        currentStreak: { type: integer, description: Consecutive days with a test, ending today or yesterday. }
+        maxStreak: { type: integer, description: The longest streak so far. }
+        lastPlayedOn:
+          type: [string, "null"]
+          format: date
+          description: Local date of the latest recorded test.

@@ -19,6 +19,8 @@ export interface Settings {
   scope: Scope
   includeSharps: boolean
   includeFlats: boolean
+  /** Random sharps, flats and naturals drawn beside some notes, on top of any key signature. */
+  includeAccidentals: boolean
   questionTimeoutSeconds: number
   historyRetentionDays: number
   gradeLevel: number
@@ -29,6 +31,8 @@ export interface Note {
   accidental: Accidental
   octave: number
   clef: Clef
+  /** The sign drawn beside the note, overriding the key signature; null for no sign. */
+  shownAccidental?: Accidental | null
 }
 
 export interface KeySignature {
@@ -64,6 +68,7 @@ export interface TestSession {
   questionTimeoutSeconds: number
   includeSharps: boolean
   includeFlats: boolean
+  includeAccidentals: boolean
   keySignature: KeySignature | null
   questions: { index: number; note: Note }[]
 }
@@ -108,6 +113,18 @@ export interface HistoryPoint {
 export interface HistoryResponse {
   userName: string
   points: HistoryPoint[]
+}
+
+export interface Summary {
+  tests: number
+  questionsAnswered: number
+  accuracy: number
+  averageTimeMs: number
+  /** Consecutive local days with a recorded test; 0 once a whole day is missed. */
+  currentStreak: number
+  maxStreak: number
+  /** Local date (YYYY-MM-DD) of the latest recorded test. */
+  lastPlayedOn: string | null
 }
 
 export const SETTINGS_LIMITS = {
@@ -167,7 +184,8 @@ export const api = {
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<LoginResult>('GET', '/me'),
   updateSettings: (settings: Settings) => request<Settings>('PUT', '/me/settings', settings),
-  startTest: () => request<TestSession>('POST', '/me/tests'),
+  // getTimezoneOffset() counts minutes west of UTC; the API wants minutes east.
+  startTest: () => request<TestSession>('POST', '/me/tests', { utcOffsetMinutes: -new Date().getTimezoneOffset() }),
   submitAnswer: (testId: string, questionIndex: number, answer: Answer, elapsedMs: number) =>
     request<AnswerResult>('POST', `/me/tests/${encodeURIComponent(testId)}/answers`, {
       questionIndex,
@@ -176,6 +194,7 @@ export const api = {
     }),
   abandonTest: (testId: string) => request<TestResult>('POST', `/me/tests/${encodeURIComponent(testId)}/abandon`),
   history: () => request<HistoryResponse>('GET', '/me/history'),
+  summary: () => request<Summary>('GET', '/me/summary'),
 }
 
 const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯', flat: '♭' }

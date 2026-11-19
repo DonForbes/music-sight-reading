@@ -37,6 +37,7 @@ sign-in rate limiter.
 | POST | `/api/me/tests/{testId}/answers` | cookie | Answer the next question | `submit_answer` |
 | POST | `/api/me/tests/{testId}/abandon` | cookie | End a test early | `abandon_test` |
 | GET | `/api/me/history` | cookie | Accuracy and speed over time | `get_history` (query) |
+| GET | `/api/me/summary` | cookie | Totals, averages and daily practice streaks | `get_summary` (query) |
 
 ## Authentication
 
@@ -85,6 +86,8 @@ sequenceDiagram
 - Answers must arrive in order; anything else returns `409`.
 - A test times out if no answer arrives within `questionTimeoutSeconds` (outcome `timed_out`).
 - An abandoned or timed-out test with one answer or fewer is not recorded in history.
+- Each recorded test also updates the practice summary (`GET /api/me/summary`). `POST /api/me/tests`
+  takes an optional `{utcOffsetMinutes}` so streak days follow the player's local time.
 
 ## Errors
 

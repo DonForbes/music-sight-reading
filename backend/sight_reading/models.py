@@ -5,7 +5,7 @@ converter) and is also returned as JSON by the REST API, so field names are
 serialised in camelCase for the TypeScript UI.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -38,6 +38,8 @@ class Settings(ApiModel):
     scope: Scope = Scope.BASS_TREBLE
     include_sharps: bool = False
     include_flats: bool = False
+    # Random sharps, flats and naturals drawn beside some notes, on top of any key signature.
+    include_accidentals: bool = False
     question_timeout_seconds: int = Field(default=300, ge=180, le=1000)
     history_retention_days: int = Field(default=30, ge=1, le=90)
     grade_level: int = Field(default=5, ge=1, le=8)
@@ -48,6 +50,8 @@ class Note(ApiModel):
     accidental: Accidental = "natural"
     octave: int  # scientific pitch notation: middle C is C4
     clef: Clef
+    # The sign drawn beside the note, which overrides the key signature; None for no sign.
+    shown_accidental: Accidental | None = None
 
 
 class KeySignature(ApiModel):
@@ -76,6 +80,8 @@ class ActiveTest(ApiModel):
     notes: list[Note]
     key_signature: KeySignature | None = None
     answers: list[AnsweredQuestion] = []
+    # The player's time zone when the test started, so streaks follow their local days.
+    utc_offset_minutes: int = 0
 
 
 class TestOutcome(StrEnum):
@@ -134,12 +140,41 @@ class HistoryPoint(ApiModel):
     average_time_ms: float
 
 
+class PracticeSummary(ApiModel):
+    """Running totals over every recorded test, plus the daily practice streak.
+
+    Raw counts are kept rather than averages, as for HistoryEntry. Streaks count days in the
+    player's local time zone, taken from their most recent test.
+    """
+
+    tests: int = 0
+    questions_answered: int = 0
+    correct: int = 0
+    total_time_ms: int = 0
+    current_streak: int = 0
+    max_streak: int = 0
+    last_played_on: date | None = None
+    utc_offset_minutes: int = 0
+
+
+class SummaryResponse(ApiModel):
+    tests: int
+    questions_answered: int
+    accuracy: float
+    average_time_ms: float
+    current_streak: int  # 0 once a whole day has passed without a test
+    max_streak: int
+    last_played_on: date | None
+
+
 class UserState(ApiModel):
     """Everything the workflow needs to carry across continue-as-new."""
 
     user_name: str
     settings: Settings = Settings()
     history: list[HistoryEntry] = []
+    # None for state carried over from before summaries existed; rebuilt from history.
+    summary: PracticeSummary | None = None
     active_test: ActiveTest | None = None
     last_test_result: TestResult | None = None
     last_login_at: datetime | None = None
@@ -197,6 +232,11 @@ class PasswordAttemptResult(ApiModel):
     locked_until: datetime | None = None  # set when the account is locked
 
 
+class StartTestRequest(ApiModel):
+    # Minutes east of UTC, e.g. -300 for New York in winter.
+    utc_offset_minutes: int = Field(default=0, ge=-840, le=840)
+
+
 class TestQuestion(ApiModel):
     index: int
     note: Note
@@ -208,6 +248,7 @@ class TestSession(ApiModel):
     question_timeout_seconds: int
     include_sharps: bool
     include_flats: bool
+    include_accidentals: bool = False
     key_signature: KeySignature | None = None
     questions: list[TestQuestion]
 

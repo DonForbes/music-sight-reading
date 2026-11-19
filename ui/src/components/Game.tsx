@@ -95,10 +95,11 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   if (!session || !question) return <p className="muted center">Preparing your test…</p>
 
   const rows: { accidental: Accidental; symbol: string }[] = [{ accidental: 'natural', symbol: '' }]
-  // A key with sharps never asks for flats, and vice versa, so hide the unused row.
+  // A key with sharps never asks for flats, and vice versa, so hide the unused row. Accidentals
+  // can raise or lower any note, so then both rows are needed.
   const fifths = session.keySignature?.fifths ?? 0
-  if (session.includeSharps && fifths >= 0) rows.push({ accidental: 'sharp', symbol: '♯' })
-  if (session.includeFlats && fifths <= 0) rows.push({ accidental: 'flat', symbol: '♭' })
+  if (session.includeAccidentals || (session.includeSharps && fifths >= 0)) rows.push({ accidental: 'sharp', symbol: '♯' })
+  if (session.includeAccidentals || (session.includeFlats && fifths <= 0)) rows.push({ accidental: 'flat', symbol: '♭' })
 
   function buttonState(answer: Answer): string {
     if (!feedback) return ''

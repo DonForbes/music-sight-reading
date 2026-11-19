@@ -1,10 +1,10 @@
-"""History roll-ups applied when the workflow continues-as-new."""
+"""History roll-ups applied when the workflow continues-as-new, and the practice summary."""
 
 import json
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from .models import Granularity, HistoryEntry, HistoryPoint
+from .models import Granularity, HistoryEntry, HistoryPoint, PracticeSummary, SummaryResponse
 
 # Workflow payloads are capped at 2 MB; roll up to weeks well before that.
 WEEKLY_THRESHOLD_BYTES = 1_500_000
@@ -66,3 +66,68 @@ def to_points(entries: list[HistoryEntry]) -> list[HistoryPoint]:
         )
         for e in entries
     ]
+
+
+def _advance_streak(summary: PracticeSummary, played_on: date) -> None:
+    last = summary.last_played_on
+    # A second test on the same day, or an earlier one after a time-zone change, adds nothing.
+    if last is not None and played_on <= last:
+        return
+    if last is not None and played_on - last == timedelta(days=1):
+        summary.current_streak += 1
+    else:
+        summary.current_streak = 1
+    summary.max_streak = max(summary.max_streak, summary.current_streak)
+    summary.last_played_on = played_on
+
+
+def record_test(
+    summary: PracticeSummary,
+    started_at: datetime,
+    utc_offset_minutes: int,
+    questions_answered: int,
+    correct: int,
+    total_time_ms: int,
+) -> None:
+    """Adds a recorded test to the totals; its local start date extends or restarts the streak."""
+    summary.tests += 1
+    summary.questions_answered += questions_answered
+    summary.correct += correct
+    summary.total_time_ms += total_time_ms
+    summary.utc_offset_minutes = utc_offset_minutes
+    _advance_streak(summary, (started_at + timedelta(minutes=utc_offset_minutes)).date())
+
+
+def summary_from_history(entries: list[HistoryEntry]) -> PracticeSummary:
+    """Rebuilds a summary for state saved before summaries existed.
+
+    Days come from UTC timestamps, and weeks rolled up from history count towards the totals
+    but not the streaks, since the days they were played on are lost.
+    """
+    summary = PracticeSummary(
+        tests=sum(e.tests for e in entries),
+        questions_answered=sum(e.questions_answered for e in entries),
+        correct=sum(e.correct for e in entries),
+        total_time_ms=sum(e.total_time_ms for e in entries),
+    )
+    days = sorted({e.period_start.date() for e in entries if e.granularity != Granularity.WEEK})
+    for day in days:
+        _advance_streak(summary, day)
+    return summary
+
+
+def summary_view(summary: PracticeSummary, now: datetime) -> SummaryResponse:
+    """The summary as of `now`: the current streak drops to 0 once a whole local day is missed."""
+    today = (now + timedelta(minutes=summary.utc_offset_minutes)).date()
+    last = summary.last_played_on
+    streak_alive = last is not None and today - last <= timedelta(days=1)
+    answered = summary.questions_answered
+    return SummaryResponse(
+        tests=summary.tests,
+        questions_answered=answered,
+        accuracy=summary.correct / answered if answered else 0.0,
+        average_time_ms=summary.total_time_ms / answered if answered else 0.0,
+        current_streak=summary.current_streak if streak_alive else 0,
+        max_streak=summary.max_streak,
+        last_played_on=last,
+    )

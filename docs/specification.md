@@ -16,6 +16,7 @@ The first screen is the sign-in screen. The user signs in either with a username
 Once logged in they see a title of the "user name - Sight Reading". At the far right hand of the top of the screen there is a settings icon that if the user clicks will bring up the abilty to set some settings.  The details of what can be changed and what the defaults are is descrived later.
 This screen will have a single button to play the game.  In the future there may be more "game" options but initial release will just have one.
 A second button will be available for an existing user the button will be called "Historical resutls summary". If clicked the user can see their performance over time.
+Once a user has a recorded test, this screen also shows a summary: the number of tests taken, the average accuracy and average time per answer, the current streak and the best streak. The current streak counts consecutive days (in the user's local time) on which at least one test was recorded; it goes back to 0 once a whole day is missed and restarts at 1 with the next test. The best streak is the longest current streak so far and is never reset.
 
 ## Game Screen
 This screen is displayed if the user wants to play the game.  The settings will define how many questions will be in the quiz and how widely the notes may vary.  
@@ -24,6 +25,7 @@ Below the screen will be buttons with letters A, B, C, D, E, F, G
 Just below these will be the same series of letters followed by a superscript sharp symbol if teh settings includes sharps
 Just below these will be the same series of letters followed by a superscript flat symbol if the settings include flats
 If the test's key signature contains only sharps the flat row is hidden, and if it contains only flats the sharp row is hidden, since the key's notes cannot be spelled with the other accidental.
+When Accidentals are switched on both the sharp and flat rows are always shown, since a sign beside the note can raise or lower any note.
 
 As soon as the display shows the stave a timer is started that times how long it took the user to enter the result.  Once a note has been selected the system will show if the answer was correct and wait for 1 second before showing the next question/stave.
 
@@ -51,6 +53,9 @@ If the user has selected both flats and sharps then show either key signature.
 
 This means there is no need to display a sharp or flat on the notes themselves as they are shown up.
 
+## Accidentals
+Accidentals can be switched on with or without a key signature. When they are, some notes are shown with a sharp, flat or natural sign beside them, chosen at random, and the rest are shown plain. A sign beside a note overrides the key signature for that note: in G major an F with a natural sign is F natural, while a plain F is F sharp. A sign that only repeats the key is never shown: no sharp on F in G major, and no natural sign on a note the key already leaves natural (e.g. C in G major, or any note without a key signature). A natural sign therefore only appears on a note the key makes sharp or flat. As with key signatures, E♯, B♯, C♭ and F♭ are never asked.
+
 
 
 
@@ -59,8 +64,8 @@ This means there is no need to display a sharp or flat on the notes themselves a
 |--------------------|-----------------|-------------------|------------------|
 |Number of Questions | 10              | 3                 | 20               |
 |Scope               |Bass+treble.     | Bass - GtoC, Treble- C to F, GreatOctave, Small Octave, One-lined Octave, Two Lined Octave, all - 4 octaves|
-| Include sharps     | false |
-| Include flats      | false |
+| Key signature      | off | When on, choose Sharps, Flats or both (both are ticked when it is switched on). It is on whenever either is chosen. |
+| Accidentals        | off | Random ♯, ♭ and ♮ signs beside some notes; can be combined with a key signature. |
 | Questions time out | 300 | 180 | 1000|
 | History Retention | 30 | 1 | 90 |
 | Grade level | 5 | 1 (Grade 1 to Grade 8) | 8 |

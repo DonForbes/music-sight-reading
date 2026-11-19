@@ -21,7 +21,9 @@ with workflow.unsafe.imports_passed_through():
         PasswordAttemptResult,
         PasswordChallenge,
         PasswordRegistration,
+        PracticeSummary,
         Settings,
+        StartTestRequest,
         SubmitAnswerRequest,
         TestOutcome,
         TestQuestion,
@@ -32,7 +34,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from .keys import pick_key_signature
     from .notes import answer_for, is_correct, pick_notes
-    from .summary import summarise, to_points
+    from .summary import record_test, summarise, summary_from_history, to_points
 
 RETURNING_USER_WINDOW = timedelta(days=40)
 # Consecutive wrong passwords that lock an account, and for how long.
@@ -52,6 +54,8 @@ class UserWorkflow:
     @workflow.init
     def __init__(self, input: UserWorkflowInput) -> None:
         self._state = input.state or UserState(user_name=input.user_name)
+        if self._state.summary is None:
+            self._state.summary = summary_from_history(self._state.history)
         self._continue_as_new_after_events = input.continue_as_new_after_events
         self._interactions = 0
         self._force_continue_as_new = False
@@ -152,7 +156,7 @@ class UserWorkflow:
         return settings
 
     @workflow.update
-    def start_test(self) -> TestSession:
+    def start_test(self, request: StartTestRequest | None = None) -> TestSession:
         if self._state.active_test is not None:
             self._finish_test(TestOutcome.ABANDONED)
 
@@ -166,6 +170,7 @@ class UserWorkflow:
             started_at=workflow.now(),
             notes=pick_notes(settings, rng, key),
             key_signature=key,
+            utc_offset_minutes=request.utc_offset_minutes if request else 0,
         )
         self._state.active_test = test
         self._touch()
@@ -175,6 +180,7 @@ class UserWorkflow:
             question_timeout_seconds=settings.question_timeout_seconds,
             include_sharps=settings.include_sharps,
             include_flats=settings.include_flats,
+            include_accidentals=settings.include_accidentals,
             key_signature=key,
             questions=[TestQuestion(index=i, note=note) for i, note in enumerate(test.notes)],
         )
@@ -245,6 +251,12 @@ class UserWorkflow:
     @workflow.query
     def get_history(self) -> HistoryResponse:
         return HistoryResponse(user_name=self._state.user_name, points=to_points(self._state.history))
+
+    @workflow.query
+    def get_summary(self) -> PracticeSummary:
+        """Raw totals; the API judges whether the streak is still alive against the real clock."""
+        assert self._state.summary is not None
+        return self._state.summary
 
     @workflow.query
     def get_active_test(self) -> ActiveTest | None:
@@ -321,6 +333,10 @@ class UserWorkflow:
                     correct=correct,
                     total_time_ms=total_time_ms,
                 )
+            )
+            assert self._state.summary is not None
+            record_test(
+                self._state.summary, test.started_at, test.utc_offset_minutes, answered, correct, total_time_ms
             )
         self._state.active_test = None
         return TestResult(

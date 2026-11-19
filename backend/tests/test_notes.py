@@ -133,6 +133,34 @@ def test_without_key_accidentals_are_random_and_never_odd_spellings() -> None:
             assert (n.letter, n.accidental) not in EXCLUDED_SPELLINGS
 
 
+def test_accidentals_without_a_key_mix_plain_notes_with_sharps_and_flats() -> None:
+    settings = Settings(num_questions=20, scope=Scope.ALL, include_accidentals=True)
+    notes = [n for seed in range(20) for n in pick_notes(settings, Random(seed))]
+    assert {n.shown_accidental for n in notes} == {None, "sharp", "flat"}
+    for n in notes:
+        assert n.accidental == (n.shown_accidental or "natural")
+        assert (n.letter, n.accidental) not in EXCLUDED_SPELLINGS
+
+
+def test_accidentals_override_the_key_signature() -> None:
+    key = next(k for k in GRADE_KEYS[1] if k.fifths == 1)  # G major: F sharp
+    settings = Settings(num_questions=20, scope=Scope.ALL, include_sharps=True, include_accidentals=True)
+    notes = [n for seed in range(20) for n in pick_notes(settings, Random(seed), key)]
+    for n in notes:
+        if n.shown_accidental is None:
+            assert n.accidental == accidental_in_key(key, n.letter)
+        else:
+            assert n.accidental == n.shown_accidental != accidental_in_key(key, n.letter)
+    assert {n.shown_accidental for n in notes if n.letter == "F"} == {None, "natural"}  # never F flat
+    assert {n.shown_accidental for n in notes if n.letter == "D"} == {None, "sharp", "flat"}
+
+
+def test_without_accidentals_no_sign_is_shown() -> None:
+    settings = Settings(num_questions=20, scope=Scope.ALL, include_flats=True)
+    key = pick_key_signature(settings, Random(1))
+    assert all(n.shown_accidental is None for n in pick_notes(settings, Random(1), key))
+
+
 def test_is_correct_requires_exact_spelling() -> None:
     note = Note(letter="C", accidental="sharp", octave=4, clef="treble")
     assert is_correct(note, Answer(letter="C", accidental="sharp"))

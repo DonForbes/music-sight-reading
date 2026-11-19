@@ -106,6 +106,7 @@ export default function App() {
             onPlay={play}
             onHistory={history}
             onLogout={logout}
+            onError={handleError}
           />
         )}
         {screen.name === 'game' && (

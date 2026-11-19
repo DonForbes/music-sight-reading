@@ -43,12 +43,15 @@ from .models import (
     PasswordAttempt,
     PasswordRegistration,
     Settings,
+    StartTestRequest,
     SubmitAnswerRequest,
+    SummaryResponse,
     TestResult,
     TestSession,
     UserWorkflowInput,
 )
 from .ratelimit import RateLimiter
+from .summary import summary_view
 from .temporal import TASK_QUEUE, connect, create_worker, google_workflow_id_for, workflow_id_for
 from .workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
@@ -314,8 +317,8 @@ async def update_settings(settings: Settings, user: UserDep) -> Settings:
 
 
 @app.post("/api/me/tests")
-async def start_test(user: UserDep) -> TestSession:
-    return await user.execute_update(UserWorkflow.start_test)
+async def start_test(user: UserDep, body: StartTestRequest | None = None) -> TestSession:
+    return await user.execute_update(UserWorkflow.start_test, body or StartTestRequest())
 
 
 class AnswerBody(ApiModel):
@@ -338,3 +341,8 @@ async def abandon_test(test_id: str, user: UserDep) -> TestResult:
 @app.get("/api/me/history")
 async def get_history(user: UserDep) -> HistoryResponse:
     return await user.query(UserWorkflow.get_history)
+
+
+@app.get("/api/me/summary")
+async def get_summary(user: UserDep) -> SummaryResponse:
+    return summary_view(await user.query(UserWorkflow.get_summary), datetime.now(UTC))
