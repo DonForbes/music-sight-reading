@@ -1,11 +1,13 @@
 import { useLayoutEffect } from 'react'
 import { Accidental, Formatter, Renderer, Stave, StaveConnector, StaveNote } from 'vexflow/bravura'
-import type { KeySignature, Note } from '../api'
+import type { Clef, KeySignature, Note } from '../api'
 import { useElementWidth } from '../useElementWidth'
 
 // Logical drawing size; the SVG is scaled to fit the available width.
 const LOGICAL_WIDTH = 280
 const LOGICAL_HEIGHT = 250
+// A single alto or tenor stave needs only the room of one stave plus its ledger lines.
+const SINGLE_STAVE_LOGICAL_HEIGHT = 140
 const TREBLE_Y = 10
 const BASS_Y = 110
 const MAX_SCALE = 1.8
@@ -29,9 +31,13 @@ interface Props {
   onDrawn?: () => void
 }
 
-/** Treble and bass staves joined by a brace, with a single crotchet on the clef given by the note. */
+/**
+ * Treble and bass staves joined by a brace, with a single crotchet on the clef given by the note.
+ * An alto- or tenor-clef note is drawn on a single stave with that clef instead.
+ */
 export function GrandStaff({ note, keySignature, onDrawn }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
+  const single = note.clef === 'alto' || note.clef === 'tenor'
 
   useLayoutEffect(() => {
     const container = ref.current
@@ -41,21 +47,26 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
     const drawnWidth = LOGICAL_WIDTH - WIDTH_TRIM_PX / scale
     container.replaceChildren()
     const renderer = new Renderer(container, Renderer.Backends.SVG)
-    renderer.resize(drawnWidth * scale, LOGICAL_HEIGHT * scale)
+    renderer.resize(drawnWidth * scale, (single ? SINGLE_STAVE_LOGICAL_HEIGHT : LOGICAL_HEIGHT) * scale)
     const context = renderer.getContext()
     context.scale(scale, scale)
 
     const staveWidth = drawnWidth - 30
-    const treble = new Stave(20, TREBLE_Y, staveWidth).addClef('treble')
-    const bass = new Stave(20, BASS_Y, staveWidth).addClef('bass')
-    if (keySignature) {
-      treble.addKeySignature(vexflowKey(keySignature))
-      bass.addKeySignature(vexflowKey(keySignature))
+    const staves: Partial<Record<Clef, Stave>> = single
+      ? { [note.clef]: new Stave(20, TREBLE_Y, staveWidth).addClef(note.clef) }
+      : {
+          treble: new Stave(20, TREBLE_Y, staveWidth).addClef('treble'),
+          bass: new Stave(20, BASS_Y, staveWidth).addClef('bass'),
+        }
+    for (const stave of Object.values(staves)) {
+      // VexFlow places the key signature's sharps and flats to suit the stave's clef.
+      if (keySignature) stave.addKeySignature(vexflowKey(keySignature))
+      stave.setContext(context).draw()
     }
-    treble.setContext(context).draw()
-    bass.setContext(context).draw()
-    new StaveConnector(treble, bass).setType('brace').setContext(context).draw()
-    new StaveConnector(treble, bass).setType('singleLeft').setContext(context).draw()
+    if (staves.treble && staves.bass) {
+      new StaveConnector(staves.treble, staves.bass).setType('brace').setContext(context).draw()
+      new StaveConnector(staves.treble, staves.bass).setType('singleLeft').setContext(context).draw()
+    }
 
     const accidental = VEXFLOW_ACCIDENTAL[note.accidental]
     const staveNote = new StaveNote({
@@ -67,10 +78,12 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
     // Tests from before accidentals existed drew a sharp or flat on the note whenever there was no key.
     const sign = note.shownAccidental ?? (keySignature || note.accidental === 'natural' ? null : note.accidental)
     if (sign) staveNote.addModifier(new Accidental(VEXFLOW_SIGN[sign]), 0)
-    Formatter.FormatAndDraw(context, note.clef === 'treble' ? treble : bass, [staveNote])
+    const stave = staves[note.clef]
+    if (stave) Formatter.FormatAndDraw(context, stave, [staveNote])
 
     onDrawn?.()
-  }, [ref, width, note, keySignature, onDrawn])
+  }, [ref, width, note, single, keySignature, onDrawn])
 
-  return <div ref={ref} className="grand-staff" role="img" aria-label="Note on the grand staff" />
+  const label = single ? `Note on the ${note.clef} stave` : 'Note on the grand staff'
+  return <div ref={ref} className="grand-staff" role="img" aria-label={label} />
 }

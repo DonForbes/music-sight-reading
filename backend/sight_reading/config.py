@@ -17,7 +17,9 @@ def _bool(value: str) -> bool:
 class Config:
     # Signs the session cookie. Must be the same on every replica, or sessions only work on one.
     session_secret: str = ""
-    session_max_age_days: int = 30
+    # How long a sign-in lasts. The cookie's issue time is signed, and the server rejects it once
+    # this has passed, whatever expiry the browser was told or the cookie has been edited to say.
+    session_max_age_hours: int = 2
     # Only send the cookie over HTTPS; turn on wherever the app is served over HTTPS.
     session_https_only: bool = False
     # Base URL Google redirects back to, e.g. https://sight-reading.example.com. Empty: taken
@@ -47,7 +49,7 @@ class Config:
 
         return cls(
             session_secret=get("SESSION_SECRET"),
-            session_max_age_days=int(get("SESSION_MAX_AGE_DAYS") or defaults.session_max_age_days),
+            session_max_age_hours=int(get("SESSION_MAX_AGE_HOURS") or defaults.session_max_age_hours),
             session_https_only=_bool(get("SESSION_HTTPS_ONLY")),
             public_base_url=get("PUBLIC_BASE_URL").rstrip("/"),
             google_client_id=get("GOOGLE_CLIENT_ID"),

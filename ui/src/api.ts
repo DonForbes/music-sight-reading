@@ -4,6 +4,8 @@ export type Scope =
   | 'bass_treble'
   | 'bass'
   | 'treble'
+  | 'alto'
+  | 'tenor'
   | 'great_octave'
   | 'small_octave'
   | 'one_lined_octave'
@@ -12,7 +14,7 @@ export type Scope =
 
 export type Letter = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G'
 export type Accidental = 'natural' | 'sharp' | 'flat'
-export type Clef = 'treble' | 'bass'
+export type Clef = 'treble' | 'bass' | 'alto' | 'tenor'
 
 export interface Settings {
   numQuestions: number
@@ -139,6 +141,8 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   bass_treble: 'Bass + treble (G2–F5)',
   bass: 'Bass, G to C (G2–C4)',
   treble: 'Treble, C to F (C4–F5)',
+  alto: 'Alto (F3–G4)',
+  tenor: 'Tenor (D3–E4)',
   great_octave: 'Great octave (C2–B2)',
   small_octave: 'Small octave (C3–B3)',
   one_lined_octave: 'One-lined octave (C4–B4)',

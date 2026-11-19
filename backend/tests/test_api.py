@@ -2,12 +2,16 @@
 
 from collections.abc import AsyncIterator
 
+import time
+
 import httpx
 import pytest
+from itsdangerous import TimestampSigner
+from itsdangerous.encoding import base64_encode, int_to_bytes
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
-from sight_reading.api import app
+from sight_reading.api import app, config
 from sight_reading.config import Config
 from sight_reading.ratelimit import RateLimiter
 from sight_reading.temporal import TASK_QUEUE, create_worker, google_workflow_id_for, workflow_id_for
@@ -92,6 +96,31 @@ async def test_sign_in_attempts_are_rate_limited(api: httpx.AsyncClient) -> None
     response = await sign_in(api, "satie", "secret")
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) > 0
+
+
+SESSION_COOKIE = "sight_reading_session"
+
+
+async def test_session_expires_after_its_max_age_even_if_the_browser_keeps_it(
+    api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await sign_in(api, "tallis", "secret")
+    max_age = config.session_max_age_hours * 60 * 60
+
+    # The client still sends the cookie; only the server's clock moves on.
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda _: int(time.time()) + max_age - 5)
+    assert (await api.get("/api/me")).status_code == 200
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda _: int(time.time()) + max_age + 1)
+    assert (await api.get("/api/me")).status_code == 401
+
+
+async def test_edited_session_cookie_is_rejected(api: httpx.AsyncClient) -> None:
+    await sign_in(api, "byrd", "secret")
+    payload, _, signature = api.cookies[SESSION_COOKIE].rsplit(".", 2)
+    # Claim the cookie was issued an hour from now, to stretch its life.
+    later = base64_encode(int_to_bytes(int(time.time()) + 3600)).decode()
+    api.cookies.set(SESSION_COOKIE, f"{payload}.{later}.{signature}")
+    assert (await api.get("/api/me")).status_code == 401
 
 
 async def test_google_is_offered_only_when_configured(api: httpx.AsyncClient) -> None:

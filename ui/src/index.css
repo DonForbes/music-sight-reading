@@ -197,16 +197,29 @@ select {
 }
 
 .header .title {
-  border: none;
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
   color: var(--nav-ink);
   padding: 0.25rem 0;
   font-size: 1.15rem;
   font-weight: 600;
-  text-align: left;
+  text-decoration: none;
+}
+
+.header .title svg {
+  flex: none;
+}
+
+.header .title span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.header .title:hover span {
+  text-decoration: underline;
 }
 
 .header .icon {
@@ -222,7 +235,8 @@ select {
 }
 
 /* The accent-blue focus ring is hard to see on the indigo bar. */
-.header button:focus-visible {
+.header button:focus-visible,
+.header a:focus-visible {
   outline-color: var(--nav-ink);
 }
 
@@ -369,6 +383,20 @@ select {
 
 /* ----- results & history ----- */
 
+/* A thin outline around a set of tiles, broken at the top by its legend. */
+.tile-group {
+  margin: 0;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border: 1px solid light-dark(rgba(11, 11, 11, 0.25), var(--border));
+  border-radius: var(--radius);
+}
+
+.tile-group legend {
+  padding: 0 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -383,6 +411,10 @@ select {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.tile-group .tile {
+  background: light-dark(#f0f0ed, var(--surface));
 }
 
 .tile-label {

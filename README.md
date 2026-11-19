@@ -193,6 +193,8 @@ Other status codes:
   | Bass + treble    | G2–C4 on the bass clef and C4–F5 on the treble clef |
   | Bass, G to C     | G2–C4                                               |
   | Treble, C to F   | C4–F5                                               |
+  | Alto             | F3–G4 on a single alto stave                        |
+  | Tenor            | D3–E4 on a single tenor stave                       |
   | Great octave     | C2–B2                                               |
   | Small octave     | C3–B3                                               |
   | One-lined octave | C4–B4                                               |

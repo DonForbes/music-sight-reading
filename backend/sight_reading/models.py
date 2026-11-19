@@ -21,6 +21,8 @@ class Scope(StrEnum):
     BASS_TREBLE = "bass_treble"
     BASS = "bass"
     TREBLE = "treble"
+    ALTO = "alto"
+    TENOR = "tenor"
     GREAT_OCTAVE = "great_octave"
     SMALL_OCTAVE = "small_octave"
     ONE_LINED_OCTAVE = "one_lined_octave"
@@ -30,7 +32,7 @@ class Scope(StrEnum):
 
 Letter = Literal["A", "B", "C", "D", "E", "F", "G"]
 Accidental = Literal["natural", "sharp", "flat"]
-Clef = Literal["treble", "bass"]
+Clef = Literal["treble", "bass", "alto", "tenor"]
 
 
 class Settings(ApiModel):

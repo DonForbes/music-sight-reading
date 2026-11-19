@@ -2,11 +2,11 @@ import { answerLabel, noteLabel, type TestResult } from '../api'
 
 interface Props {
   result: TestResult
-  onHome: () => void
+  onPlay: () => void
   onHistory: () => void
 }
 
-export function Results({ result, onHome, onHistory }: Props) {
+export function Results({ result, onPlay, onHistory }: Props) {
   return (
     <section className="screen results stack">
       <h2>Results</h2>
@@ -59,8 +59,8 @@ export function Results({ result, onHome, onHistory }: Props) {
       </table>
 
       <div className="row">
-        <button type="button" className="primary" onClick={onHome}>
-          Return to start
+        <button type="button" className="primary" onClick={onPlay}>
+          Play again
         </button>
         <button type="button" className="secondary" onClick={onHistory}>
           Historical results

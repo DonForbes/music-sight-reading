@@ -42,7 +42,7 @@ sign-in rate limiter.
 ## Authentication
 
 Both sign-in methods set a signed session cookie, `sight_reading_session`, which holds the
-user's workflow ID. The cookie is `HttpOnly` and `SameSite=Lax`, and lasts 30 days by default.
+user's workflow ID. The cookie is `HttpOnly` and `SameSite=Lax`, and lasts 2 hours from signing in by default.
 Endpoints under `/api/me` return `401` without it.
 
 - **Password**: the API hashes the password with argon2id itself, so the password never

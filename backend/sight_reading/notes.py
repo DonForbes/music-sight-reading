@@ -33,11 +33,15 @@ def _span(low: str, high: str, clef: Clef | None = None) -> list[tuple[str, int,
 
 
 # Bass "G to C" covers the bass stave (bottom line G2 up to middle C); treble
-# "C to F" covers middle C up to the top line F5. Octave names follow the
+# "C to F" covers middle C up to the top line F5; alto covers its stave from the
+# bottom line F3 to the top line G4, with middle C on the middle line; tenor
+# covers its stave from D3 to E4, with middle C on the fourth line. Octave names follow the
 # Helmholtz convention: great = C2, small = C3, one-lined = C4, two-lined = C5.
 SCOPE_RANGES: dict[Scope, list[tuple[str, int, Clef]]] = {
     Scope.BASS: _span("G2", "C4", "bass"),
     Scope.TREBLE: _span("C4", "F5", "treble"),
+    Scope.ALTO: _span("F3", "G4", "alto"),
+    Scope.TENOR: _span("D3", "E4", "tenor"),
     Scope.BASS_TREBLE: _span("G2", "C4", "bass") + _span("C4", "F5", "treble"),
     Scope.GREAT_OCTAVE: _span("C2", "B2"),
     Scope.SMALL_OCTAVE: _span("C3", "B3"),

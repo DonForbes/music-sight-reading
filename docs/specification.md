@@ -20,7 +20,7 @@ Once a user has a recorded test, this screen also shows a summary: the number of
 
 ## Game Screen
 This screen is displayed if the user wants to play the game.  The settings will define how many questions will be in the quiz and how widely the notes may vary.  
-The screen will show a graphic with both Base and Treble Clefs in for all scopes.  There will be one crotchet displayed on screen.  
+The screen will show a graphic with both Base and Treble Clefs in for all scopes, except the Alto and Tenor scopes, which show a single stave with the Alto or Tenor Clef.  There will be one crotchet displayed on screen.  
 Below the screen will be buttons with letters A, B, C, D, E, F, G
 Just below these will be the same series of letters followed by a superscript sharp symbol if teh settings includes sharps
 Just below these will be the same series of letters followed by a superscript flat symbol if the settings include flats
@@ -63,7 +63,7 @@ Accidentals can be switched on with or without a key signature. When they are, s
 |Setting description | Setting Default | Setting Min value or options | Setting max value|
 |--------------------|-----------------|-------------------|------------------|
 |Number of Questions | 10              | 3                 | 20               |
-|Scope               |Bass+treble.     | Bass - GtoC, Treble- C to F, GreatOctave, Small Octave, One-lined Octave, Two Lined Octave, all - 4 octaves|
+|Scope               |Bass+treble.     | Bass - GtoC, Treble- C to F, Alto, Tenor, GreatOctave, Small Octave, One-lined Octave, Two Lined Octave, all - 4 octaves|
 | Key signature      | off | When on, choose Sharps, Flats or both (both are ticked when it is switched on). It is on whenever either is chosen. |
 | Accidentals        | off | Random ♯, ♭ and ♮ signs beside some notes; can be combined with a key signature. |
 | Questions time out | 300 | 180 | 1000|
@@ -129,7 +129,7 @@ If they cancel, or the account cannot be used, they return to the sign-in screen
 - *"<email> is not allowed to use this app."*: the server can be limited to a list of email addresses.
 
 ### Staying signed in and signing out
-- Signing in sets a session cookie, so refreshing the page or opening a new tab keeps the user signed in, for up to 30 days (configurable).
+- Signing in sets a session cookie, so refreshing the page or opening a new tab keeps the user signed in, for up to 2 hours from signing in (configurable). The server enforces this from the signed issue time inside the cookie, so editing the cookie cannot extend it.
 - **Sign out** on the home screen ends the session and returns to the sign-in screen.
 - If the session has expired, the next action returns the user to the sign-in screen with *"Your session has expired, please sign in again."*
 - If the account's workflow has closed because it was inactive for the whole history retention period, the user sees *"Your account was closed after a period of inactivity; sign in again"*. Signing in again starts a new, empty account; for a password account, whatever password is used becomes the new password.
@@ -176,7 +176,7 @@ When the limit is reached the API answers 429 with a `Retry-After` header. This 
 | Setting | Purpose |
 |---|---|
 | `SESSION_SECRET` | Key that signs session cookies. It must be the same on every backend replica. |
-| `SESSION_MAX_AGE_DAYS` | Session lifetime (default 30). |
+| `SESSION_MAX_AGE_HOURS` | Session lifetime in hours (default 2). |
 | `SESSION_HTTPS_ONLY` | Send the cookie only over HTTPS. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client. Google sign-in is offered only when both are set. |
 | `GOOGLE_ALLOWED_EMAILS` | Optional comma-separated allow list for Google accounts. |

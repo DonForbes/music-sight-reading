@@ -83,7 +83,7 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=config.session_secret or secrets.token_urlsafe(32),
     session_cookie="sight_reading_session",
-    max_age=config.session_max_age_days * 24 * 60 * 60,
+    max_age=config.session_max_age_hours * 60 * 60,
     same_site="lax",
     https_only=config.session_https_only,
 )

@@ -120,7 +120,7 @@ export default function App() {
             onError={handleError}
           />
         )}
-        {screen.name === 'results' && <Results result={screen.result} onHome={home} onHistory={history} />}
+        {screen.name === 'results' && <Results result={screen.result} onPlay={play} onHistory={history} />}
         {screen.name === 'history' && (
           <History onHome={home} onPlay={play} onError={handleError} />
         )}

@@ -14,7 +14,7 @@ info:
 
     **Authentication.** Signing in sets a signed session cookie, `sight_reading_session`, holding
     the user's workflow ID. Every `/api/me` endpoint requires it. The cookie is `SameSite=Lax`,
-    `HttpOnly`, and lasts `SESSION_MAX_AGE_DAYS` (default 30) days.
+    `HttpOnly`, and lasts `SESSION_MAX_AGE_HOURS` (default 2) hours.
 
     **Field names** in JSON are camelCase. Request bodies also accept snake_case.
 
@@ -535,12 +535,14 @@ components:
         | `bass_treble` | G2-C4 on the bass clef and C4-F5 on the treble clef |
         | `bass` | G2-C4, bass clef |
         | `treble` | C4-F5, treble clef |
+        | `alto` | F3-G4, alto clef (drawn on a single alto stave) |
+        | `tenor` | D3-E4, tenor clef (drawn on a single tenor stave) |
         | `great_octave` | C2-B2 |
         | `small_octave` | C3-B3 |
         | `one_lined_octave` | C4-B4 |
         | `two_lined_octave` | C5-B5 |
         | `all` | C2-B5 |
-      enum: [bass_treble, bass, treble, great_octave, small_octave, one_lined_octave, two_lined_octave, all]
+      enum: [bass_treble, bass, treble, alto, tenor, great_octave, small_octave, one_lined_octave, two_lined_octave, all]
       default: bass_treble
 
     Letter:
@@ -562,7 +564,7 @@ components:
           $ref: "#/components/schemas/Accidental"
           description: The note's pitch spelling, which is the correct answer.
         octave: { type: integer, description: "Scientific pitch octave; middle C is C4.", example: 4 }
-        clef: { type: string, enum: [treble, bass] }
+        clef: { type: string, enum: [treble, bass, alto, tenor] }
         shownAccidental:
           description: The sign drawn beside the note, overriding the key signature; null for no sign.
           oneOf:

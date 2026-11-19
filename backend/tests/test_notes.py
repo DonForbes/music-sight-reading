@@ -12,6 +12,8 @@ from sight_reading.notes import EXCLUDED_SPELLINGS, SCOPE_RANGES, is_correct, pi
     [
         (Scope.BASS, ("G", 2), ("C", 4)),
         (Scope.TREBLE, ("C", 4), ("F", 5)),
+        (Scope.ALTO, ("F", 3), ("G", 4)),
+        (Scope.TENOR, ("D", 3), ("E", 4)),
         (Scope.GREAT_OCTAVE, ("C", 2), ("B", 2)),
         (Scope.SMALL_OCTAVE, ("C", 3), ("B", 3)),
         (Scope.ONE_LINED_OCTAVE, ("C", 4), ("B", 4)),
@@ -28,6 +30,14 @@ def test_scope_ranges(scope: Scope, low: tuple[str, int], high: tuple[str, int])
 def test_bass_treble_puts_middle_c_on_both_staves() -> None:
     middle_cs = [clef for letter, octave, clef in SCOPE_RANGES[Scope.BASS_TREBLE] if (letter, octave) == ("C", 4)]
     assert sorted(middle_cs) == ["bass", "treble"]
+
+
+def test_alto_scope_uses_the_alto_clef() -> None:
+    assert {clef for _, _, clef in SCOPE_RANGES[Scope.ALTO]} == {"alto"}
+
+
+def test_tenor_scope_uses_the_tenor_clef() -> None:
+    assert {clef for _, _, clef in SCOPE_RANGES[Scope.TENOR]} == {"tenor"}
 
 
 def test_clef_follows_middle_c_in_octave_scopes() -> None:

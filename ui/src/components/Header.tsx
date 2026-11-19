@@ -7,9 +7,19 @@ interface Props {
 export function Header({ userName, onHome, onSettings }: Props) {
   return (
     <header className="header">
-      <button type="button" className="title" onClick={onHome}>
-        {userName} - Sight Reading
-      </button>
+      <a
+        className="title"
+        href="/"
+        onClick={(e) => {
+          e.preventDefault()
+          onHome()
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z" />
+        </svg>
+        <span>{userName} - Sight Reading</span>
+      </a>
       <button type="button" className="icon" onClick={onSettings} aria-label="Settings" title="Settings">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <path
