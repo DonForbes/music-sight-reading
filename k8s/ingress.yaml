@@ -1,0 +1,29 @@
+# Routed by the Traefik ingress controller. Change the host to your DNS name; to enable TLS,
+# add a `tls:` section (e.g. with cert-manager) or annotate for Traefik's certResolver.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sight-reading
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: sight-reading.localhost
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ui
+                port:
+                  name: http
+--
