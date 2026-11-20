@@ -15,7 +15,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help install build test check lint images up down logs ps \
-	dev-temporal dev-backend dev-ui k8s-init k8s-apply clean reset
+	dev-temporal dev-backend dev-ui k8s-init k8s-apply k8s-restart clean reset
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -85,6 +85,11 @@ k8s-init: ## Create the git-ignored k8s/local overlay from its examples (keeps e
 
 k8s-apply: ## Deploy to the current kubectl context with the k8s/local overlay
 	kubectl apply -k k8s/local
+
+k8s-restart: ## Rolling restart of the backend and UI so they pull the latest images
+	kubectl -n sight-reading rollout restart deployment/sight-reading-backend deployment/sight-reading-ui
+	kubectl -n sight-reading rollout status deployment/sight-reading-backend
+	kubectl -n sight-reading rollout status deployment/sight-reading-ui
 
 ## Cleanup
 
