@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type AuthConfig, type LoginResult, type Settings, type TestResult } from './api'
+import { api, ApiError, NetworkError, type AuthConfig, type LoginResult, type Settings, type TestResult } from './api'
 import { Game } from './components/Game'
 import { Header } from './components/Header'
 import { History } from './components/History'
@@ -7,6 +7,7 @@ import { Home } from './components/Home'
 import { Login } from './components/Login'
 import { Results } from './components/Results'
 import { SettingsDialog } from './components/SettingsDialog'
+import { UpdatePrompt } from './components/UpdatePrompt'
 import { applyMode, loadMode, type Mode } from './theme'
 
 type Screen = { name: 'home' } | { name: 'game'; run: number } | { name: 'results'; result: TestResult } | { name: 'history' }
@@ -29,7 +30,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(takeLoginError)
 
   useEffect(() => {
-    api.me().then(setUser, () => setUser(null))
+    api.me().then(setUser, (e) => {
+      setUser(null)
+      if (e instanceof NetworkError) setError(e.message)
+    })
     api.authConfig().then(setAuthConfig, () => undefined)
   }, [])
 
@@ -66,6 +70,7 @@ export default function App() {
   if (!user) {
     return (
       <>
+        <UpdatePrompt />
         {error && <p className="banner">{error}</p>}
         <Login config={authConfig} onLogin={login} />
       </>
@@ -90,6 +95,7 @@ export default function App() {
   return (
     <>
       <Header userName={user.userName} onHome={home} onSettings={() => setSettingsOpen(true)} />
+      <UpdatePrompt />
       {error && (
         <p className="banner" role="alert">
           {error}{' '}

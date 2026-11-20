@@ -28,6 +28,15 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
+    # nginx's mime.types has no entry for the PWA manifest.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+    }
+
+    # Everything else, including the service worker (sw.js), is revalidated on each load so a
+    # deploy is picked up promptly.
     location / {
         add_header Cache-Control "no-cache";
         try_files $uri /index.html;

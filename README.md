@@ -65,6 +65,12 @@ Users sign in with a username and password, or with Google; see [Login in the sp
   - Create an OAuth client of type *Web application* with the redirect URI `http://localhost:8080/api/auth/google/callback`. Add your deployed host's `/api/auth/google/callback` URI too.
   - Optionally restrict Google sign-in to specific emails with `GOOGLE_ALLOWED_EMAILS`.
 
+### Install as an app (PWA)
+
+The UI is a Progressive Web App, so browsers offer to install it ("Install app" in Chrome or Edge; *Share → Add to Home Screen* on iOS). A service worker caches only the app shell, so the app opens quickly. Practising still needs a connection, because the backend picks the notes and scores the answers. Nothing under `/api` is cached. After a deploy, open copies of the app show a "new version available" banner and reload only when the user clicks it, so a test is never interrupted. Service workers need HTTPS, except on `localhost`. The service worker is only built by `pnpm build`, not `pnpm dev`.
+
+The icons in `ui/public/` are generated from `logo.svg`. Regenerate them after changing the logo with `cd ui && pnpm generate-pwa-assets`.
+
 ## Develop with hot reload
 
 Run Temporal from Compose, then the backend and the UI on the host:

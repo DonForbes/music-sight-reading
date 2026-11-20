@@ -301,6 +301,10 @@ select {
   text-align: center;
 }
 
+.banner.update {
+  border-bottom-color: var(--accent);
+}
+
 .home {
   padding-top: 2rem;
 }

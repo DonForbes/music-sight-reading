@@ -163,11 +163,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Thrown when the request never reached the server: the device is offline or the server is down. */
+export class NetworkError extends Error {
+  constructor() {
+    super(navigator.onLine ? 'Could not reach the server, please try again.' : "You're offline. Connect to the internet to practise.")
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new NetworkError()
   })
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}))
