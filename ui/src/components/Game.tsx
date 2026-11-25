@@ -11,13 +11,13 @@ import {
   type TestResult,
   type TestSession,
 } from '../api'
-import { Microphone } from '../pitch/microphone'
+import { Microphone, unlockAudio } from '../pitch/microphone'
 import { playedAnswer, spellMidi } from '../pitch/midi'
 import { useNoteListener } from '../pitch/useNoteListener'
 import { GrandStaff } from './GrandStaff'
 
 const LETTERS: Letter[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
-const FEEDBACK_MS = 1000
+const FEEDBACK_MS = 1250
 // Whether to answer by playing is a choice for this device (it depends on its microphone), so it
 // is kept here rather than in the account's settings.
 const LISTEN_KEY = 'sight-reading-listen'
@@ -50,6 +50,9 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   })
 
   function toggleListening() {
+    // Must happen inside the click, before the microphone permission prompt, or Firefox and
+    // Safari keep the audio suspended.
+    if (!listening) unlockAudio()
     localStorage.setItem(LISTEN_KEY, listening ? 'off' : 'on')
     setListening(!listening)
   }
@@ -145,7 +148,7 @@ export function Game({ onComplete, onQuit, onError }: Props) {
     <section className="game">
       <div className="game-status">
         <span>
-          Question {index + 1} of {session.questions.length}
+          {index + 1} of {session.questions.length}
           {session.keySignature && ` · Key: ${keySignatureLabel(session.keySignature)}`}
         </span>
         <span className="stopwatch" aria-label="Time taken">

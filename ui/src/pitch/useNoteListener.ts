@@ -41,7 +41,7 @@ export function useNoteListener(enabled: boolean, onNote: (midi: number) => void
         setLevel(meterLevel(frame.rms))
         setHeard(result.heard)
       }
-    })
+    }, (suspended) => setStatus(suspended ? 'suspended' : 'listening'))
     microphone.current = mic
     mic.start().then(
       () => setStatus(mic.suspended ? 'suspended' : 'listening'),

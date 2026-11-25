@@ -8,6 +8,18 @@ const WINDOW_SIZE = 4096
 
 export class MicrophoneError extends Error {}
 
+// One context for the page's lifetime. Browsers only let audio start during a click or tap
+// (Firefox and Safari strictly so), so it is created or resumed from the click that turns
+// listening on, and then reused by every later test.
+let sharedContext: AudioContext | null = null
+
+/** Call synchronously from a click or tap handler, before anything is awaited. */
+export function unlockAudio(): void {
+  if (typeof AudioContext === 'undefined') return
+  sharedContext ??= new AudioContext()
+  if (sharedContext.state === 'suspended') void sharedContext.resume().catch(() => undefined)
+}
+
 /** Why the microphone couldn't be opened, in words for the player. */
 function describe(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
@@ -21,17 +33,21 @@ function describe(error: unknown): string {
 export class Microphone {
   private stream: MediaStream | null = null
   private context: AudioContext | null = null
+  private source: MediaStreamAudioSourceNode | null = null
   private frame = 0
   private stopped = false
   private readonly onFrame: (frame: Frame) => void
+  private readonly onSuspendedChange: (suspended: boolean) => void
+  private readonly reportState = () => this.onSuspendedChange(this.suspended)
 
   /** Whether this browser can use the microphone here (it needs HTTPS, or localhost). */
   static get supported(): boolean {
     return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined'
   }
 
-  constructor(onFrame: (frame: Frame) => void) {
+  constructor(onFrame: (frame: Frame) => void, onSuspendedChange: (suspended: boolean) => void = () => undefined) {
     this.onFrame = onFrame
+    this.onSuspendedChange = onSuspendedChange
   }
 
   /** Opens the microphone, asking permission the first time; throws a MicrophoneError on failure. */
@@ -49,11 +65,14 @@ export class Microphone {
       this.release()
       return
     }
-    const context = new AudioContext()
+    sharedContext ??= new AudioContext()
+    const context = sharedContext
     this.context = context
+    context.addEventListener('statechange', this.reportState)
     const analyser = context.createAnalyser()
     analyser.fftSize = WINDOW_SIZE
-    context.createMediaStreamSource(this.stream).connect(analyser)
+    this.source = context.createMediaStreamSource(this.stream)
+    this.source.connect(analyser)
 
     const detector = PitchDetector.forFloat32Array(WINDOW_SIZE)
     // Quiet input is judged by the listener, which also needs the level of quiet frames.
@@ -87,8 +106,11 @@ export class Microphone {
 
   private release(): void {
     cancelAnimationFrame(this.frame)
+    this.source?.disconnect()
     this.stream?.getTracks().forEach((track) => track.stop())
-    void this.context?.close().catch(() => undefined)
+    // The shared context stays open, still unlocked, for the next test.
+    this.context?.removeEventListener('statechange', this.reportState)
+    this.source = null
     this.stream = null
     this.context = null
   }
