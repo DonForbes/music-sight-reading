@@ -27,7 +27,7 @@ Just below these will be the same series of letters followed by a superscript fl
 If the test's key signature contains only sharps the flat row is hidden, and if it contains only flats the sharp row is hidden, since the key's notes cannot be spelled with the other accidental.
 When Accidentals are switched on both the sharp and flat rows are always shown, since a sign beside the note can raise or lower any note.
 
-As soon as the display shows the stave a timer is started that times how long it took the user to enter the result.  Once a note has been selected the system will show if the answer was correct and wait for 1 second before showing the next question/stave.
+As soon as the display shows the stave a timer is started that times how long it took the user to enter the result.  Once a note has been selected the system will show if the answer was correct and wait for 1.25 seconds before showing the next question/stave.
 
 This repeates until the number of questions has been shown.  Then the quiz is complete and we show all the questions with the correct answer beside it a note of how long it took to be answered and a tick or cross to indicate that the user got it write or wrong.
 
