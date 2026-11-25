@@ -81,9 +81,34 @@ async def test_repeated_wrong_passwords_lock_the_account(api: httpx.AsyncClient)
     assert (await sign_in(api, "purcell", "secret")).status_code == 423
 
 
+async def test_password_sign_in_remembers_the_username_for_30_days(api: httpx.AsyncClient) -> None:
+    response = await sign_in(api, "Clara  Schumann", "secret")
+    cookie = response.headers["set-cookie"].split(", sight_reading_session")[0]
+    assert cookie.startswith("sight_reading_username=Clara%20Schumann;")
+    assert "Max-Age=2592000" in cookie and "SameSite=lax" in cookie and "HttpOnly" not in cookie
+
+    # Refreshed on every sign-in, and kept on sign-out.
+    assert "sight_reading_username=" in (await sign_in(api, "clara schumann", "secret")).headers["set-cookie"]
+    await api.post("/api/auth/logout")
+    assert api.cookies["sight_reading_username"] == "clara%20schumann"
+
+    # Not set for a failed sign-in or a guest.
+    async with new_browser() as other:
+        assert (await sign_in(other, "clara schumann", "wrong")).status_code == 401
+        await guest_sign_in(other)
+        assert "sight_reading_username" not in other.cookies
+
+
 @pytest.mark.parametrize(
     ("user", "password"),
-    [("rameau", "1234"), ("", "secret"), ("a@b", "secret"), ("x" * 51, "secret")],
+    [
+        ("rameau", "1234"),
+        ("", "secret"),
+        ("a@b", "secret"),
+        ("x" * 51, "secret"),
+        ("guest-0123456789abcdef0123456789abcdef", "secret"),
+        ("Guest  abc", "secret"),
+    ],
 )
 async def test_invalid_credentials_are_rejected(api: httpx.AsyncClient, user: str, password: str) -> None:
     assert (await sign_in(api, user, password)).status_code == 422
@@ -96,6 +121,46 @@ async def test_sign_in_attempts_are_rate_limited(api: httpx.AsyncClient) -> None
     response = await sign_in(api, "satie", "secret")
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) > 0
+
+
+GUEST_DEVICE = "0123456789abcdef0123456789abcdef"
+
+
+async def guest_sign_in(client: httpx.AsyncClient, device_id: str = GUEST_DEVICE) -> httpx.Response:
+    return await client.post("/api/auth/guest", json={"deviceId": device_id})
+
+
+async def test_guest_signs_in_by_device(api: httpx.AsyncClient, env: WorkflowEnvironment) -> None:
+    response = await guest_sign_in(api)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["guest"] and body["userName"] == "Guest"
+    assert body["userId"] == f"sight-reading-guest-{GUEST_DEVICE}"
+    assert body["settings"]["historyRetentionDays"] == 2
+
+    # Guests cannot change how long their history is kept.
+    settings = body["settings"] | {"historyRetentionDays": 90, "numQuestions": 5}
+    saved = (await api.put("/api/me/settings", json=settings)).json()
+    assert saved["historyRetentionDays"] == 2 and saved["numQuestions"] == 5
+
+    # The same device comes back to the same account; another device gets its own.
+    async with new_browser() as same_device:
+        again = (await guest_sign_in(same_device)).json()
+        assert again["returningUser"] and again["settings"]["numQuestions"] == 5
+    async with new_browser() as other_device:
+        other = (await guest_sign_in(other_device, "f" * 32)).json()
+        assert other["userId"] != body["userId"] and other["settings"]["numQuestions"] == 10
+
+
+@pytest.mark.parametrize("device_id", ["", "abc", "0123456789ABCDEF0123456789ABCDEF", "g" * 32, "0" * 33])
+async def test_invalid_guest_device_ids_are_rejected(api: httpx.AsyncClient, device_id: str) -> None:
+    assert (await guest_sign_in(api, device_id)).status_code == 422
+
+
+async def test_guest_sign_in_is_rate_limited(api: httpx.AsyncClient) -> None:
+    app.state.login_limiter = RateLimiter(attempts=1, window_seconds=60)
+    assert (await guest_sign_in(api)).status_code == 200
+    assert (await guest_sign_in(api)).status_code == 429
 
 
 SESSION_COOKIE = "sight_reading_session"
@@ -138,6 +203,10 @@ def test_google_workflow_id_hides_the_email() -> None:
     assert len(digest) == 26 and set(digest) <= set("abcdefghijklmnopqrstuvwxyz234567")
     # Usernames cannot contain "@", so no username maps onto a Google account.
     assert "@" in workflow_id.removeprefix(workflow_id_for(""))
+
+
+def test_sessions_last_24_hours_by_default() -> None:
+    assert Config.from_env({}).session_max_age_hours == 24
 
 
 def test_google_needs_the_id_secret() -> None:

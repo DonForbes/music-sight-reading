@@ -67,7 +67,7 @@ Accidentals can be switched on with or without a key signature. When they are, s
 | Key signature      | off | When on, choose Sharps, Flats or both (both are ticked when it is switched on). It is on whenever either is chosen. |
 | Accidentals        | off | Random ♯, ♭ and ♮ signs beside some notes; can be combined with a key signature. |
 | Questions time out | 300 | 180 | 1000|
-| History Retention | 30 | 1 | 90 |
+| History Retention | 30 (guests: 2 days, i.e. 48 hours, and cannot be changed) | 1 | 90 |
 | Grade level | 5 | 1 (Grade 1 to Grade 8) | 8 |
 | Mode | System default | System default, Light, Dark |
 
@@ -87,14 +87,15 @@ If the user does not interact with the workflow for the duration of he history r
 
 # Login
 
-Users can sign in in two ways: with a **username and password**, or with their **Google account**. Both lead to the same app. Each account is one Temporal workflow, and the two kinds of account are kept apart:
+Users can sign in in three ways: with a **username and password**, with their **Google account**, or by choosing **Play as Guest**. All lead to the same app. Each account is one Temporal workflow, and the kinds of account are kept apart:
 
 | Account type | Workflow id | Example |
 |---|---|---|
 | Username and password | `sight-reading-<username>` (lower case, spaces become `-`) | `sight-reading-clara-schumann` |
 | Google | `sight-reading-google@<first 128 bits of the HMAC-SHA256 of the lower-case email, in lower-case base32>` | `sight-reading-google@h4fqx2…k7ma` |
+| Guest | `sight-reading-guest-<device id: 128 random bits in lower-case hex>` | `sight-reading-guest-3f9c…a07e` |
 
-The Google id is a hash keyed with `GOOGLE_ID_SECRET`, so email addresses never appear in Temporal and cannot be confirmed by hashing a guessed address. Usernames may not contain `@`, so a username can never produce the same id as a Google account.
+The Google id is a hash keyed with `GOOGLE_ID_SECRET`, so email addresses never appear in Temporal and cannot be confirmed by hashing a guessed address. Usernames may not contain `@`, so a username can never produce the same id as a Google account. Usernames that would produce an id starting `sight-reading-guest-` (such as "guest-abc" or "Guest abc") are refused, so a username can never take over a guest account.
 
 ## User experience
 
@@ -105,7 +106,8 @@ The screen shows the app title and:
 - a **Password** field (at least 5 characters, at most 128),
 - the hint: *"New here? Choose a username and a password of at least 5 characters to create your account. Coming back? Use the same username and password as before."*,
 - a **Sign in** button, enabled only once both fields are valid,
-- below a divider reading "or", a **Sign in with Google** button. It is only shown when Google sign-in is configured on the server.
+- below a divider reading "or", a **Sign in with Google** button. It is only shown when Google sign-in is configured on the server,
+- below another "or", a **Play as Guest** button, with the hint *"No account needed. Your progress stays on this device and is forgotten after 48 hours without practice."*
 
 There is no separate registration step:
 
@@ -128,8 +130,19 @@ If they cancel, or the account cannot be used, they return to the sign-in screen
 - *"Your Google account has no verified email address."*
 - *"<email> is not allowed to use this app."*: the server can be limited to a list of email addresses.
 
+### Playing as a guest
+**Play as Guest** signs the user in without a username, password or Google account. The title shows "Guest".
+
+- The first time, the browser creates a random device id (128 bits, kept in local storage) and the account `sight-reading-guest-<device id>` is created. Later guest sign-ins from the same browser return to the same account, so a guest who practises at least every other day builds up history and streaks.
+- A guest's history retention is fixed at 48 hours (2 days). The setting is shown but disabled, and the workflow ignores any other value sent to it. If a guest does not practise for 48 hours their workflow closes and their history is forgotten; the next guest sign-in starts a new, empty account.
+- The device id is the guest's only credential: clearing site data, or using another browser or device, gives a different guest account.
+- Guest sign-ins share the per-IP rate limit with password sign-ins, as each new device id creates a workflow.
+
+### Remembering the username
+A successful username-and-password sign-in sets a `sight_reading_username` cookie holding the username. It lasts 30 days and every password sign-in restarts the 30 days. Signing out keeps it. When the sign-in screen opens it fills the **Username** field from this cookie and puts the cursor in **Password**. Google and guest sign-ins do not set it. The cookie is readable by the page (not `HttpOnly`) and is not a credential.
+
 ### Staying signed in and signing out
-- Signing in sets a session cookie, so refreshing the page or opening a new tab keeps the user signed in, for up to 2 hours from signing in (configurable). The server enforces this from the signed issue time inside the cookie, so editing the cookie cannot extend it.
+- Signing in sets a session cookie, so refreshing the page or opening a new tab keeps the user signed in, for up to 24 hours from signing in (configurable). The server enforces this from the signed issue time inside the cookie, so editing the cookie cannot extend it.
 - **Sign out** on the home screen ends the session and returns to the sign-in screen.
 - If the session has expired, the next action returns the user to the sign-in screen with *"Your session has expired, please sign in again."*
 - If the account's workflow has closed because it was inactive for the whole history retention period, the user sees *"Your account was closed after a period of inactivity; sign in again"*. Signing in again starts a new, empty account; for a password account, whatever password is used becomes the new password.
@@ -155,6 +168,13 @@ The password is never stored or sent to Temporal. The API turns it into a salted
 2. Google redirects back to `GET /api/auth/google/callback`. The API checks the response, requires a verified email and, if configured, that the email is on the allow list.
 3. The API sends the `login` update-with-start to `sight-reading-google@<hash>`, sets the session cookie, and redirects to the app. If the Google account has no display name, the part of the email before the `@` is used.
 
+## How a guest sign-in works
+
+1. The UI sends its device id to `POST /api/auth/guest`. The API refuses anything but 32 lower-case hex characters.
+2. The API applies the rate limit for the client's IP address.
+3. The API sends the `login` update-with-start to `sight-reading-guest-<device id>`, starting the workflow with `guest: true` if it is not running. The workflow sets history retention to 2 days and keeps it there, including across continue-as-new.
+4. The API sets the session cookie and returns the user's settings, with `guest: true`.
+
 ## Sessions
 
 - The session is a cookie signed with a server secret. It holds only the user's workflow id, is `HttpOnly` and `SameSite=Lax`, and is `Secure` when served over HTTPS.
@@ -162,7 +182,7 @@ The password is never stored or sent to Temporal. The API turns it into a salted
 - Without a valid session they return 401.
 
 ## Rate limiting
-Each backend instance limits password sign-in attempts per client IP address with a sliding window. The limit is configuration:
+Each backend instance limits password and guest sign-in attempts per client IP address with a sliding window. The limit is configuration:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -176,7 +196,7 @@ When the limit is reached the API answers 429 with a `Retry-After` header. This 
 | Setting | Purpose |
 |---|---|
 | `SESSION_SECRET` | Key that signs session cookies. It must be the same on every backend replica. |
-| `SESSION_MAX_AGE_HOURS` | Session lifetime in hours (default 2). |
+| `SESSION_MAX_AGE_HOURS` | Session lifetime in hours (default 24). |
 | `SESSION_HTTPS_ONLY` | Send the cookie only over HTTPS. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client. Google sign-in is offered only when both are set. |
 | `GOOGLE_ALLOWED_EMAILS` | Optional comma-separated allow list for Google accounts. |

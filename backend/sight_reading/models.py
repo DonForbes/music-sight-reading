@@ -189,11 +189,15 @@ class UserState(ApiModel):
     password_hash: str | None = None
     failed_logins: int = 0
     locked_until: datetime | None = None
+    # Guest accounts are tied to one device and always keep history for GUEST_HISTORY_RETENTION_DAYS.
+    guest: bool = False
 
 
 class UserWorkflowInput(ApiModel):
     user_name: str
     state: UserState | None = None
+    # Only read when state is None, i.e. when the account is first created.
+    guest: bool = False
     # Test hook: force continue-as-new once history reaches this many events.
     continue_as_new_after_events: int | None = None
 
@@ -209,6 +213,7 @@ class LoginResult(ApiModel):
     returning_user: bool
     last_seen_at: datetime | None
     has_history: bool
+    guest: bool = False
 
 
 class PasswordChallenge(ApiModel):

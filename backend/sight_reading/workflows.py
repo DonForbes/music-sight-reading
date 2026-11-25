@@ -40,6 +40,8 @@ RETURNING_USER_WINDOW = timedelta(days=40)
 # Consecutive wrong passwords that lock an account, and for how long.
 MAX_FAILED_LOGINS = 10
 LOCKOUT_DURATION = timedelta(minutes=10)
+# Guests can't change this: a guest who stops playing for two days is forgotten.
+GUEST_HISTORY_RETENTION_DAYS = 2
 
 
 @workflow.defn
@@ -53,7 +55,9 @@ class UserWorkflow:
 
     @workflow.init
     def __init__(self, input: UserWorkflowInput) -> None:
-        self._state = input.state or UserState(user_name=input.user_name)
+        self._state = input.state or UserState(user_name=input.user_name, guest=input.guest)
+        if self._state.guest:
+            self._state.settings = self._guest_settings(self._state.settings)
         if self._state.summary is None:
             self._state.summary = summary_from_history(self._state.history)
         self._continue_as_new_after_events = input.continue_as_new_after_events
@@ -151,6 +155,8 @@ class UserWorkflow:
 
     @workflow.update
     def update_settings(self, settings: Settings) -> Settings:
+        if self._state.guest:
+            settings = self._guest_settings(settings)
         self._state.settings = settings
         self._touch()
         return settings
@@ -281,7 +287,12 @@ class UserWorkflow:
             and self._state.last_login_at - last_seen <= RETURNING_USER_WINDOW,
             last_seen_at=last_seen,
             has_history=bool(self._state.history),
+            guest=self._state.guest,
         )
+
+    @staticmethod
+    def _guest_settings(settings: Settings) -> Settings:
+        return settings.model_copy(update={"history_retention_days": GUEST_HISTORY_RETENTION_DAYS})
 
     def _locked_until(self) -> datetime | None:
         until = self._state.locked_until

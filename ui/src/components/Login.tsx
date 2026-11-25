@@ -5,12 +5,27 @@ interface Props {
   /** Null until loaded; Google sign-in is only offered once the backend says it is configured. */
   config: AuthConfig | null
   onLogin: (userName: string, password: string) => Promise<void>
+  onGuest: () => Promise<void>
 }
 
 const DEFAULT_MIN_PASSWORD_LENGTH = 5
 
-export function Login({ config, onLogin }: Props) {
-  const [userName, setUserName] = useState('')
+/** The username from the last password sign-in, remembered by the backend for 30 days. */
+function rememberedUserName(): string {
+  const value = document.cookie
+    .split('; ')
+    .find((cookie) => cookie.startsWith('sight_reading_username='))
+    ?.slice('sight_reading_username='.length)
+  if (!value) return ''
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return ''
+  }
+}
+
+export function Login({ config, onLogin, onGuest }: Props) {
+  const [userName, setUserName] = useState(rememberedUserName)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -30,6 +45,17 @@ export function Login({ config, onLogin }: Props) {
     }
   }
 
+  async function playAsGuest() {
+    setBusy(true)
+    setError(null)
+    try {
+      await onGuest()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Sign-in failed')
+      setBusy(false)
+    }
+  }
+
   return (
     <main className="screen login">
       <h1>Sight Reading</h1>
@@ -40,7 +66,7 @@ export function Login({ config, onLogin }: Props) {
             <label htmlFor="username">Username</label>
             <input
               id="username"
-              autoFocus
+              autoFocus={userName === ''}
               autoComplete="username"
               maxLength={50}
               value={userName}
@@ -50,6 +76,7 @@ export function Login({ config, onLogin }: Props) {
             <label htmlFor="password">Password</label>
             <input
               id="password"
+              autoFocus={userName !== ''}
               type="password"
               autoComplete="current-password"
               maxLength={128}
@@ -80,6 +107,13 @@ export function Login({ config, onLogin }: Props) {
           </button>
         </>
       )}
+      <p className="divider muted small">or</p>
+      <button type="button" className="secondary" disabled={busy} onClick={playAsGuest}>
+        Play as Guest
+      </button>
+      <p className="muted small">
+        No account needed. Your progress stays on this device and is forgotten after 48 hours without practice.
+      </p>
     </main>
   )
 }

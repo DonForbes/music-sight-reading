@@ -16,6 +16,7 @@ from .workflows import UserWorkflow
 
 TASK_QUEUE = os.environ.get("TASK_QUEUE", "sight-reading")
 WORKFLOW_ID_PREFIX = "sight-reading-"
+GUEST_WORKFLOW_ID_PREFIX = WORKFLOW_ID_PREFIX + "guest-"
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,15 @@ def google_workflow_id_for(email: str, secret: str) -> str:
     # 128 bits of the HMAC, in lower-case base32 without padding: 26 characters.
     digest = hmac.new(secret.encode(), email.casefold().encode(), hashlib.sha256).digest()[:16]
     return WORKFLOW_ID_PREFIX + "google@" + base64.b32encode(digest).decode().rstrip("=").lower()
+
+
+def guest_workflow_id_for(device_id: str) -> str:
+    """Guests are keyed by a random ID their device generates and keeps.
+
+    Usernames that would map onto this prefix are refused, so no username can claim a guest's
+    workflow.
+    """
+    return GUEST_WORKFLOW_ID_PREFIX + device_id
 
 
 async def connect(attempts: int = 30, delay_seconds: float = 2.0) -> Client:

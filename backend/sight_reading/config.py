@@ -19,7 +19,7 @@ class Config:
     session_secret: str = ""
     # How long a sign-in lasts. The cookie's issue time is signed, and the server rejects it once
     # this has passed, whatever expiry the browser was told or the cookie has been edited to say.
-    session_max_age_hours: int = 2
+    session_max_age_hours: int = 24
     # Only send the cookie over HTTPS; turn on wherever the app is served over HTTPS.
     session_https_only: bool = False
     # Base URL Google redirects back to, e.g. https://sight-reading.example.com. Empty: taken

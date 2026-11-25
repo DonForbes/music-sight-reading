@@ -1,7 +1,7 @@
 """REST API used by the UI. Every endpoint maps onto an update or query of UserWorkflow.
 
-Users sign in with a username and password or with Google; either way the API then sets a
-signed session cookie holding their workflow ID, and every /api/me endpoint acts on that
+Users sign in with a username and password, with Google, or as a guest identified by a random
+device ID; either way the API then sets a signed session cookie holding their workflow ID, and every /api/me endpoint acts on that
 workflow only.
 """
 
@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -52,7 +52,15 @@ from .models import (
 )
 from .ratelimit import RateLimiter
 from .summary import summary_view
-from .temporal import TASK_QUEUE, connect, create_worker, google_workflow_id_for, workflow_id_for
+from .temporal import (
+    GUEST_WORKFLOW_ID_PREFIX,
+    TASK_QUEUE,
+    connect,
+    create_worker,
+    google_workflow_id_for,
+    guest_workflow_id_for,
+    workflow_id_for,
+)
 from .workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
 logging.basicConfig(level=logging.INFO)
@@ -122,11 +130,11 @@ def current_user(request: Request, client: ClientDep) -> WorkflowHandle[UserWork
 UserDep = Annotated[WorkflowHandle[UserWorkflow, None], Depends(current_user)]
 
 
-def start_operation(workflow_id: str, user_name: str) -> WithStartWorkflowOperation:
+def start_operation(workflow_id: str, user_name: str, guest: bool = False) -> WithStartWorkflowOperation:
     """Starts the user's workflow if it is not already running."""
     return WithStartWorkflowOperation(
         UserWorkflow.run,
-        UserWorkflowInput(user_name=user_name),
+        UserWorkflowInput(user_name=user_name, guest=guest),
         id=workflow_id,
         id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
         task_queue=TASK_QUEUE,
@@ -192,13 +200,26 @@ def locked_error(locked_until: datetime) -> HTTPException:
     )
 
 
-@app.post("/api/auth/password")
-async def password_login(body: PasswordLoginBody, request: Request, client: ClientDep) -> LoginResult:
-    """Signs in with a username and password, creating the account if the username is new.
+USER_NAME_COOKIE = "sight_reading_username"
+USER_NAME_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 
-    The workflow holds the password's argon2id hash and counts failures; the API hashes and
-    checks the password itself, so the password is never sent to Temporal.
+
+def remember_user_name(response: Response, user_name: str) -> None:
+    """Lets the sign-in screen fill in the username next time; each sign-in restarts the 30 days.
+
+    Readable by the UI (not HttpOnly) and not a credential. Kept on sign-out.
     """
+    response.set_cookie(
+        USER_NAME_COOKIE,
+        quote(user_name, safe=""),
+        max_age=USER_NAME_COOKIE_MAX_AGE,
+        samesite="lax",
+        secure=config.session_https_only,
+    )
+
+
+def check_rate_limit(request: Request) -> None:
+    """Limits sign-in attempts per client IP."""
     client_ip = request.client.host if request.client else "unknown"
     retry_after = request.app.state.login_limiter.hit(client_ip)
     if retry_after is not None:
@@ -207,6 +228,18 @@ async def password_login(body: PasswordLoginBody, request: Request, client: Clie
             429, f"Too many sign-in attempts. Try again in {seconds} seconds", headers={"Retry-After": str(seconds)}
         )
 
+
+@app.post("/api/auth/password")
+async def password_login(
+    body: PasswordLoginBody, request: Request, response: Response, client: ClientDep
+) -> LoginResult:
+    """Signs in with a username and password, creating the account if the username is new.
+
+    The workflow holds the password's argon2id hash and counts failures; the API hashes and
+    checks the password itself, so the password is never sent to Temporal.
+    """
+    check_rate_limit(request)
+
     user_name = " ".join(body.user_name.split())
     if not user_name:
         raise HTTPException(422, "Username must not be blank")
@@ -214,6 +247,8 @@ async def password_login(body: PasswordLoginBody, request: Request, client: Clie
         raise HTTPException(422, "Usernames cannot contain @")
 
     workflow_id = workflow_id_for(user_name)
+    if workflow_id.startswith(GUEST_WORKFLOW_ID_PREFIX):
+        raise HTTPException(422, 'Usernames cannot start with "guest-" or "guest "')
     challenge = await client.execute_update_with_start_workflow(
         UserWorkflow.password_challenge, start_workflow_operation=start_operation(workflow_id, user_name)
     )
@@ -246,6 +281,30 @@ async def password_login(body: PasswordLoginBody, request: Request, client: Clie
             raise HTTPException(401, detail)
         login = attempt.login
 
+    sign_in(request, login)
+    remember_user_name(response, login.user_name)
+    return login
+
+
+GUEST_USER_NAME = "Guest"
+
+
+class GuestLoginBody(ApiModel):
+    # 128 random bits from the device, in lower-case hex. It is the guest's only credential.
+    device_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+@app.post("/api/auth/guest")
+async def guest_login(body: GuestLoginBody, request: Request, client: ClientDep) -> LoginResult:
+    """Signs in as the guest for this device, creating the guest account if it is new or was forgotten."""
+    check_rate_limit(request)
+    login = await client.execute_update_with_start_workflow(
+        UserWorkflow.login,
+        LoginRequest(user_name=GUEST_USER_NAME),
+        start_workflow_operation=start_operation(
+            guest_workflow_id_for(body.device_id), GUEST_USER_NAME, guest=True
+        ),
+    )
     sign_in(request, login)
     return login
 

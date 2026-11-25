@@ -33,7 +33,7 @@ from sight_reading.models import (
 from sight_reading.keys import accidental_in_key
 from sight_reading.notes import answer_for
 from sight_reading.temporal import create_worker
-from sight_reading.workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
+from sight_reading.workflows import GUEST_HISTORY_RETENTION_DAYS, LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
 
 @pytest.fixture
@@ -206,6 +206,32 @@ async def test_workflow_closes_after_history_retention(env: WorkflowEnvironment,
     _, handle = await login(client, "grieg")
     await handle.execute_update(UserWorkflow.update_settings, Settings(history_retention_days=1))
     await env.sleep(timedelta(days=1, minutes=1))
+    await handle.result()
+    assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
+
+
+async def test_guest_history_is_kept_for_48_hours(env: WorkflowEnvironment, client: Client) -> None:
+    start = WithStartWorkflowOperation(
+        UserWorkflow.run,
+        UserWorkflowInput(user_name="Guest", guest=True, continue_as_new_after_events=30),
+        id="guest-device",
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        task_queue=TASK_QUEUE,
+    )
+    first = await client.execute_update_with_start_workflow(
+        UserWorkflow.login, LoginRequest(user_name="Guest"), start_workflow_operation=start
+    )
+    assert first.guest and first.settings.history_retention_days == GUEST_HISTORY_RETENTION_DAYS
+    handle = client.get_workflow_handle_for(UserWorkflow.run, "guest-device")
+
+    saved = await handle.execute_update(UserWorkflow.update_settings, Settings(history_retention_days=90))
+    assert saved.history_retention_days == GUEST_HISTORY_RETENTION_DAYS
+    # Still a guest after continue-as-new.
+    await play(handle)
+    await play(handle)
+    assert (await handle.query(UserWorkflow.get_profile)).guest
+
+    await env.sleep(timedelta(days=GUEST_HISTORY_RETENTION_DAYS, minutes=1))
     await handle.result()
     assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
 

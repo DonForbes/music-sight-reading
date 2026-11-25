@@ -57,6 +57,8 @@ export interface LoginResult {
   returningUser: boolean
   lastSeenAt: string | null
   hasHistory: boolean
+  /** Guest accounts belong to one device and always keep history for 48 hours. */
+  guest: boolean
 }
 
 export interface AuthConfig {
@@ -187,6 +189,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
+const GUEST_DEVICE_KEY = 'sight-reading-guest-device'
+
+/** This device's guest ID: 128 random bits in hex, created on first use and kept in local storage. */
+export function guestDeviceId(): string {
+  let id = localStorage.getItem(GUEST_DEVICE_KEY)
+  if (!id || !/^[0-9a-f]{32}$/.test(id)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem(GUEST_DEVICE_KEY, id)
+  }
+  return id
+}
+
 /** Starts Google sign-in: a full-page navigation, which returns to the app signed in. */
 export const GOOGLE_SIGN_IN_URL = '/api/auth/google/login'
 
@@ -194,6 +209,7 @@ export const api = {
   authConfig: () => request<AuthConfig>('GET', '/auth/config'),
   passwordLogin: (userName: string, password: string) =>
     request<LoginResult>('POST', '/auth/password', { userName, password }),
+  guestLogin: () => request<LoginResult>('POST', '/auth/guest', { deviceId: guestDeviceId() }),
   logout: () => request<void>('POST', '/auth/logout'),
   me: () => request<LoginResult>('GET', '/me'),
   updateSettings: (settings: Settings) => request<Settings>('PUT', '/me/settings', settings),

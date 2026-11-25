@@ -48,6 +48,12 @@ export default function App() {
     setError(null)
   }, [])
 
+  const guestLogin = useCallback(async () => {
+    setUser(await api.guestLogin())
+    setScreen({ name: 'home' })
+    setError(null)
+  }, [])
+
   const logout = useCallback(async () => {
     await api.logout().catch(() => undefined)
     setUser(null)
@@ -72,7 +78,7 @@ export default function App() {
       <>
         <UpdatePrompt />
         {error && <p className="banner">{error}</p>}
-        <Login config={authConfig} onLogin={login} />
+        <Login config={authConfig} onLogin={login} onGuest={guestLogin} />
       </>
     )
   }
@@ -134,6 +140,7 @@ export default function App() {
       <SettingsDialog
         open={settingsOpen}
         settings={user.settings}
+        guest={user.guest}
         mode={mode}
         onSave={saveSettings}
         onModeChange={setMode}

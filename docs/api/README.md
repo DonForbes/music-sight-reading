@@ -27,6 +27,7 @@ sign-in rate limiter.
 | GET | `/api/healthz` | - | Health check of the backend and its Temporal worker | - |
 | GET | `/api/auth/config` | - | Sign-in options (Google enabled? minimum password length) | - |
 | POST | `/api/auth/password` | - | Sign in, or register a new username | `password_challenge`, then `register_password` or `record_password_attempt` |
+| POST | `/api/auth/guest` | - | Sign in as this device's guest, creating the guest account if needed | `login` |
 | GET | `/api/auth/google/login` | - | Redirect the browser to Google | - |
 | GET | `/api/auth/google/callback` | - | Google's return URL; signs in and redirects to `/` | `login` |
 | POST | `/api/auth/logout` | - | Clear the session cookie | - |
@@ -41,15 +42,19 @@ sign-in rate limiter.
 
 ## Authentication
 
-Both sign-in methods set a signed session cookie, `sight_reading_session`, which holds the
-user's workflow ID. The cookie is `HttpOnly` and `SameSite=Lax`, and lasts 2 hours from signing in by default.
+Every sign-in method sets a signed session cookie, `sight_reading_session`, which holds the
+user's workflow ID. The cookie is `HttpOnly` and `SameSite=Lax`, and lasts 24 hours from signing in by default.
 Endpoints under `/api/me` return `401` without it.
 
 - **Password**: the API hashes the password with argon2id itself, so the password never
-  reaches Temporal. Sign-ins are limited per client IP (10 per minute by default), and 10 wrong
+  reaches Temporal. A successful sign-in also sets `sight_reading_username` (the URL-encoded
+  username, 30 days, readable by the UI) so the sign-in screen can fill it in. Sign-ins are limited per client IP (10 per minute by default), and 10 wrong
   passwords in a row lock the account for 10 minutes (`423`).
 - **Google**: OAuth 2.0 / OpenID Connect. It needs a verified email and, optionally, an email
   on the `GOOGLE_ALLOWED_EMAILS` list. Failures redirect to `/?login_error=<message>`.
+- **Guest**: the UI sends a random device ID (32 lower-case hex characters, kept in local
+  storage); the account is the workflow `sight-reading-guest-<deviceId>`. Guests' history
+  retention is fixed at 2 days (48 hours). Shares the per-IP rate limit with password sign-in.
 
 ```mermaid
 sequenceDiagram

@@ -14,13 +14,15 @@ const MODE_ICONS: Record<Mode, string> = {
 interface Props {
   open: boolean
   settings: Settings
+  /** Guests can't change their history retention. */
+  guest: boolean
   mode: Mode
   onSave: (settings: Settings) => Promise<void>
   onModeChange: (mode: Mode) => void
   onClose: () => void
 }
 
-export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onClose }: Props) {
+export function SettingsDialog({ open, settings, guest, mode, onSave, onModeChange, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState(settings)
   const [draftMode, setDraftMode] = useState(mode)
@@ -59,7 +61,7 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
     }
   }
 
-  const numberField = (key: keyof typeof SETTINGS_LIMITS, label: string, unit?: string) => (
+  const numberField = (key: keyof typeof SETTINGS_LIMITS, label: string, unit?: string, disabled = false) => (
     <label className="field">
       <span>
         {label}
@@ -71,6 +73,7 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
         min={SETTINGS_LIMITS[key].min}
         max={SETTINGS_LIMITS[key].max}
         value={draft[key]}
+        disabled={disabled}
         onChange={(e) => update(key, e.target.valueAsNumber)}
       />
     </label>
@@ -158,7 +161,9 @@ export function SettingsDialog({ open, settings, mode, onSave, onModeChange, onC
           Accidentals <small className="muted">(random ♯, ♭ and ♮ beside notes)</small>
         </label>
         {numberField('questionTimeoutSeconds', 'Question time-out', 'seconds, 180–1000')}
-        {numberField('historyRetentionDays', 'History retention', 'days, 1–90')}
+        {guest
+          ? numberField('historyRetentionDays', 'History retention', 'days, fixed at 48 hours for guests', true)
+          : numberField('historyRetentionDays', 'History retention', 'days, 1–90')}
         {error && <p className="error">{error}</p>}
         <div className="row end">
           <button type="button" className="secondary" onClick={onClose}>
