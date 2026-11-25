@@ -45,6 +45,8 @@ class Settings(ApiModel):
     question_timeout_seconds: int = Field(default=300, ge=180, le=1000)
     history_retention_days: int = Field(default=30, ge=1, le=90)
     grade_level: int = Field(default=5, ge=1, le=8)
+    # Notes played on an instrument must be in the written octave, not just have the right name.
+    require_octave: bool = True
 
 
 class Note(ApiModel):
@@ -63,9 +65,17 @@ class KeySignature(ApiModel):
     fifths: int  # sharps when positive, flats when negative (as in MusicXML)
 
 
+# The piano's range, A0 to C8, as MIDI note numbers (middle C is 60).
+LOWEST_MIDI = 21
+HIGHEST_MIDI = 108
+
+
 class Answer(ApiModel):
     letter: Letter
     accidental: Accidental = "natural"
+    # Set when the note was played on an instrument and heard through the microphone; it is then
+    # marked by pitch, so enharmonic spellings (F♯/G♭) both count.
+    played_midi: int | None = Field(default=None, ge=LOWEST_MIDI, le=HIGHEST_MIDI)
 
 
 class AnsweredQuestion(ApiModel):
@@ -256,6 +266,8 @@ class TestSession(ApiModel):
     include_sharps: bool
     include_flats: bool
     include_accidentals: bool = False
+    # Whether a note played on an instrument must be in the written octave.
+    require_octave: bool = True
     key_signature: KeySignature | None = None
     questions: list[TestQuestion]
 

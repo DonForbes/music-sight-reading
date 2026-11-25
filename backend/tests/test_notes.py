@@ -4,7 +4,7 @@ import pytest
 
 from sight_reading.keys import GRADE_KEYS, accidental_in_key, available_keys, pick_key_signature
 from sight_reading.models import Answer, Note, Scope, Settings
-from sight_reading.notes import EXCLUDED_SPELLINGS, SCOPE_RANGES, is_correct, pick_notes
+from sight_reading.notes import EXCLUDED_SPELLINGS, SCOPE_RANGES, is_correct, midi_for, pick_notes, recorded_answer
 
 
 @pytest.mark.parametrize(
@@ -176,3 +176,61 @@ def test_is_correct_requires_exact_spelling() -> None:
     assert is_correct(note, Answer(letter="C", accidental="sharp"))
     assert not is_correct(note, Answer(letter="C"))
     assert not is_correct(note, Answer(letter="D", accidental="flat"))
+
+
+@pytest.mark.parametrize(
+    ("letter", "accidental", "octave", "midi"),
+    [
+        ("C", "natural", 4, 60),
+        ("A", "natural", 4, 69),
+        ("C", "natural", 2, 36),
+        ("B", "natural", 5, 83),
+        ("F", "sharp", 3, 54),
+        ("G", "flat", 3, 54),
+        ("E", "sharp", 4, 65),
+        ("B", "sharp", 4, 72),
+        ("C", "flat", 5, 71),
+        ("C", "flat", 4, 59),
+    ],
+)
+def test_midi_for(letter: str, accidental: str, octave: int, midi: int) -> None:
+    assert midi_for(Note(letter=letter, accidental=accidental, octave=octave, clef="treble")) == midi
+
+
+G_FLAT_4 = Note(letter="G", accidental="flat", octave=4, clef="treble")  # MIDI 66
+
+
+def played(midi: int, letter: str = "F", accidental: str = "sharp") -> Answer:
+    return Answer(letter=letter, accidental=accidental, played_midi=midi)
+
+
+def test_played_notes_are_marked_by_pitch_so_any_spelling_counts() -> None:
+    assert is_correct(G_FLAT_4, played(66))
+    assert not is_correct(G_FLAT_4, played(67, "G", "natural"))
+    # A button answer must still use the written spelling.
+    assert not is_correct(G_FLAT_4, Answer(letter="F", accidental="sharp"))
+
+
+def test_octave_must_match_unless_turned_off() -> None:
+    assert not is_correct(G_FLAT_4, played(78))
+    assert not is_correct(G_FLAT_4, played(54))
+    assert is_correct(G_FLAT_4, played(78), require_octave=False)
+    assert is_correct(G_FLAT_4, played(54), require_octave=False)
+    assert not is_correct(G_FLAT_4, played(67, "G", "natural"), require_octave=False)
+
+
+def test_correctly_played_note_is_recorded_with_the_written_spelling() -> None:
+    assert recorded_answer(G_FLAT_4, played(66), correct=True) == Answer(letter="G", accidental="flat", played_midi=66)
+    wrong = played(65, "F", "natural")
+    assert recorded_answer(G_FLAT_4, wrong, correct=False) == wrong
+
+
+def test_played_midi_must_be_on_a_piano() -> None:
+    with pytest.raises(ValueError):
+        played(20)
+    with pytest.raises(ValueError):
+        played(109)
+
+
+def test_require_octave_defaults_on() -> None:
+    assert Settings().require_octave

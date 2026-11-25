@@ -2,17 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api,
   answerLabel,
+  answerText,
   keySignatureLabel,
+  noteLabel,
   type Accidental,
   type Answer,
   type Letter,
   type TestResult,
   type TestSession,
 } from '../api'
+import { Microphone } from '../pitch/microphone'
+import { playedAnswer, spellMidi } from '../pitch/midi'
+import { useNoteListener } from '../pitch/useNoteListener'
 import { GrandStaff } from './GrandStaff'
 
 const LETTERS: Letter[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
 const FEEDBACK_MS = 1000
+// Whether to answer by playing is a choice for this device (it depends on its microphone), so it
+// is kept here rather than in the account's settings.
+const LISTEN_KEY = 'sight-reading-listen'
 
 interface Props {
   onComplete: (result: TestResult) => void
@@ -33,6 +41,23 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   const [busy, setBusy] = useState(false)
   const shownAt = useRef<number | null>(null)
   const [elapsed, setElapsed] = useState(0)
+  const [listening, setListening] = useState(() => Microphone.supported && localStorage.getItem(LISTEN_KEY) === 'on')
+  const question = session?.questions[index]
+  // Spell heard notes with flats in flat keys and for flat notes, otherwise with sharps.
+  const preferFlats = (session?.keySignature?.fifths ?? 0) < 0 || question?.note.accidental === 'flat'
+  const listen = useNoteListener(listening, (midi) => {
+    if (question) void choose(playedAnswer(midi, question.note, preferFlats))
+  })
+
+  function toggleListening() {
+    localStorage.setItem(LISTEN_KEY, listening ? 'off' : 'on')
+    setListening(!listening)
+  }
+
+  // Don't keep asking for a microphone that was refused or is missing.
+  useEffect(() => {
+    if (listen.status === 'error') localStorage.setItem(LISTEN_KEY, 'off')
+  }, [listen.status])
 
   useEffect(() => {
     let cancelled = false
@@ -55,18 +80,19 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   }, [feedback, index])
 
   // Redraws on resize must not restart the clock, so only start it for a new question.
+  const { arm, disarm } = listen
   const startTimer = useCallback(() => {
     if (shownAt.current !== null) return
     shownAt.current = performance.now()
     setElapsed(0)
-  }, [])
-
-  const question = session?.questions[index]
+    arm()
+  }, [arm])
 
   async function choose(answer: Answer) {
     if (!session || !question || feedback || busy || shownAt.current === null) return
     // oxlint-disable-next-line react/purity -- runs in a click handler, not during render
     const elapsedMs = performance.now() - shownAt.current
+    disarm()
     setBusy(true)
     try {
       const result = await api.submitAnswer(session.testId, question.index, answer, elapsedMs)
@@ -101,6 +127,12 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   if (session.includeAccidentals || (session.includeSharps && fifths >= 0)) rows.push({ accidental: 'sharp', symbol: '♯' })
   if (session.includeAccidentals || (session.includeFlats && fifths <= 0)) rows.push({ accidental: 'flat', symbol: '♭' })
 
+  function wrongMessage({ chosen, correctAnswer }: Feedback): string {
+    if (chosen.playedMidi == null) return `✗ Not quite – it was ${answerLabel(correctAnswer)}`
+    // Played notes have an octave, so name the written one too.
+    return `✗ You played ${answerText(chosen)} – it was ${noteLabel(question!.note)}`
+  }
+
   function buttonState(answer: Answer): string {
     if (!feedback) return ''
     const same = (a: Answer) => a.letter === answer.letter && a.accidental === answer.accidental
@@ -126,9 +158,44 @@ export function Game({ onComplete, onQuit, onError }: Props) {
       </div>
 
       <p className={`feedback ${feedback ? (feedback.correct ? 'good' : 'bad') : ''}`} aria-live="polite">
-        {feedback &&
-          (feedback.correct ? '✓ Correct!' : `✗ Not quite – it was ${answerLabel(feedback.correctAnswer)}`)}
+          {feedback && (feedback.correct ? '✓ Correct!' : wrongMessage(feedback))}
       </p>
+
+      {Microphone.supported && (
+        <div className="listen">
+          <button
+            type="button"
+            className={`secondary listen-toggle ${listening ? 'on' : ''}`}
+            aria-pressed={listening}
+            onClick={toggleListening}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"
+              />
+            </svg>
+            {listening ? 'Listening' : 'Answer by playing'}
+          </button>
+          {listen.status === 'starting' && <span className="muted small">Starting the microphone…</span>}
+          {listen.status === 'suspended' && (
+            <button type="button" className="primary" onClick={listen.resume}>
+              Tap to start listening
+            </button>
+          )}
+          {listen.status === 'listening' && (
+            <>
+              <span className="level" aria-hidden="true">
+                <span style={{ width: `${Math.round(listen.level * 100)}%` }} />
+              </span>
+              <span className="heard" aria-live="off">
+                Heard: {listen.heard === null ? '–' : answerText({ ...spellMidi(listen.heard, preferFlats), playedMidi: listen.heard })}
+              </span>
+            </>
+          )}
+          {listen.error && <span className="error small">{listen.error}</span>}
+        </div>
+      )}
 
       <div className="answers">
         {rows.map((row) =>

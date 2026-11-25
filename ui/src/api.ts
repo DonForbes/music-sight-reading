@@ -1,4 +1,5 @@
 // Typed client for the backend REST API (served under /api).
+import { octaveOf } from './pitch/midi'
 
 export type Scope =
   | 'bass_treble'
@@ -26,6 +27,8 @@ export interface Settings {
   questionTimeoutSeconds: number
   historyRetentionDays: number
   gradeLevel: number
+  /** A note played on an instrument must be in the written octave, not just have the right name. */
+  requireOctave: boolean
 }
 
 export interface Note {
@@ -48,6 +51,8 @@ export interface KeySignature {
 export interface Answer {
   letter: Letter
   accidental: Accidental
+  /** Set when the note was played on an instrument and heard through the microphone. */
+  playedMidi?: number | null
 }
 
 export interface LoginResult {
@@ -73,6 +78,7 @@ export interface TestSession {
   includeSharps: boolean
   includeFlats: boolean
   includeAccidentals: boolean
+  requireOctave: boolean
   keySignature: KeySignature | null
   questions: { index: number; note: Note }[]
 }
@@ -230,6 +236,12 @@ const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯
 
 export function answerLabel(answer: Answer): string {
   return answer.letter + ACCIDENTAL_SYMBOL[answer.accidental]
+}
+
+/** An answer as given: played notes include the octave they were played in, e.g. "C♯5". */
+export function answerText(answer: Answer): string {
+  if (answer.playedMidi == null) return answerLabel(answer)
+  return answerLabel(answer) + octaveOf(answer.letter, answer.accidental, answer.playedMidi)
 }
 
 export function keySignatureLabel(key: KeySignature): string {

@@ -581,6 +581,10 @@ components:
           maximum: 8
           default: 5
           description: Music exam grade; limits key signatures to those introduced at this grade or below.
+        requireOctave:
+          type: boolean
+          default: true
+          description: A note played on an instrument (`Answer.playedMidi`) must be in the written octave; when false any octave counts.
 
     Scope:
       type: string
@@ -644,10 +648,20 @@ components:
 
     Answer:
       type: object
+      description: |
+        A button answer names the note and must match its written spelling. When `playedMidi` is
+        set the note was played on an instrument and heard by the microphone: it is marked by
+        pitch (any enharmonic spelling counts; the octave too unless `requireOctave` is off), and
+        a correct answer is recorded with the written spelling.
       required: [letter]
       properties:
         letter: { $ref: "#/components/schemas/Letter" }
         accidental: { $ref: "#/components/schemas/Accidental" }
+        playedMidi:
+          type: [integer, "null"]
+          minimum: 21
+          maximum: 108
+          description: MIDI note number heard (middle C is 60), within the piano's range A0-C8.
 
     AnswerBody:
       type: object
@@ -685,6 +699,7 @@ components:
         includeSharps: { type: boolean }
         includeFlats: { type: boolean }
         includeAccidentals: { type: boolean, description: "Notes may show their own sign, so answers may need any accidental." }
+        requireOctave: { type: boolean, description: Whether played notes must be in the written octave. }
         keySignature:
           description: The test's key, or null when neither sharps nor flats are enabled.
           oneOf:

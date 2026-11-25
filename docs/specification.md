@@ -33,6 +33,18 @@ This repeates until the number of questions has been shown.  Then the quiz is co
 
 There is are buttons available to allow the user to return to start or to review historical results.  
 
+## Answering by playing the note
+As well as pressing a button, the user can answer by playing the note on an instrument, mainly a piano, into the device's microphone.
+
+- Below the stave is an **Answer by playing** toggle (shown only where the browser can use a microphone: over HTTPS or on localhost). Turning it on asks for microphone permission the first time. Whether it is on is remembered on the device, like Mode, and switched off again if the microphone is refused or missing.
+- While listening, a level meter and a *"Heard: C♯4"* readout show what the microphone picks up. The buttons keep working.
+- The first clear, steady note played after the stave is drawn is submitted as the answer, timed like a button press. Only a newly struck note counts: a note still ringing from the previous question is ignored, and striking the same key again counts as a new note.
+- Played notes are marked by pitch, so any name for the right key counts (playing F♯ for a G♭ is correct), and a correct answer is recorded with the written spelling. With **Octave must match** on (the default) the note must also be played in the octave written on the stave; with it off, any octave counts.
+- When a played note is wrong the feedback names both notes with their octaves, e.g. *"✗ You played C5 – it was C4"*, and the results table shows the played note with its octave.
+- iOS only lets sound start from a tap, so if listening was left on, the screen may show **Tap to start listening**.
+- Pitch detection runs entirely in the browser (the McLeod pitch method, via the `pitchy` library, on about 85 ms of audio at a time). No audio is recorded or sent anywhere: only the detected note's MIDI number travels with the answer. Notes are rounded to the nearest semitone, so a piano up to half a semitone out of tune still works.
+- Transposing instruments (B♭ clarinet, trumpet) are not supported, as the pitch they sound is not the note written.
+
 ## Table of scales used for each grade.
 | Grade | New major scales | New minor scales |
 |---|---|---|
@@ -69,6 +81,7 @@ Accidentals can be switched on with or without a key signature. When they are, s
 | Questions time out | 300 | 180 | 1000|
 | History Retention | 30 (guests: 2 days, i.e. 48 hours, and cannot be changed) | 1 | 90 |
 | Grade level | 5 | 1 (Grade 1 to Grade 8) | 8 |
+| Octave must match | on | When on, a note played on an instrument must be in the written octave; when off, any octave counts. Button answers are unaffected. |
 | Mode | System default | System default, Light, Dark |
 
 The Mode setting controls whether the app is displayed with a light or dark colour scheme; "System default" follows the operating system's preference. It is a per-device display preference, so it is stored in the browser rather than in the user's workflow.

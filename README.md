@@ -93,7 +93,7 @@ pnpm dev
 
 ```bash
 cd backend && uv run pytest     # note picking, summaries and workflow tests (time-skipping Temporal test server, replay check)
-cd ui && pnpm lint && pnpm build
+cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-detection tests (vitest)
 ```
 
 ## Deploy to Kubernetes
