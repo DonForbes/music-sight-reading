@@ -14,6 +14,7 @@ import {
 import { Microphone, unlockAudio } from '../pitch/microphone'
 import { playedAnswer, spellMidi } from '../pitch/midi'
 import { useNoteListener } from '../pitch/useNoteListener'
+import { useWakeLock } from '../useWakeLock'
 import { GrandStaff } from './GrandStaff'
 
 const LETTERS: Letter[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
@@ -45,6 +46,8 @@ export function Game({ onComplete, onQuit, onError }: Props) {
   const question = session?.questions[index]
   // Spell heard notes with flats in flat keys and for flat notes, otherwise with sharps.
   const preferFlats = (session?.keySignature?.fifths ?? 0) < 0 || question?.note.accidental === 'flat'
+  // Phones would otherwise dim and lock mid-test while the player looks at the music.
+  useWakeLock(true)
   const listen = useNoteListener(listening, (midi) => {
     if (question) void choose(playedAnswer(midi, question.note, preferFlats))
   })
