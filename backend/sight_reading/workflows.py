@@ -33,7 +33,7 @@ with workflow.unsafe.imports_passed_through():
         UserWorkflowInput,
     )
     from .keys import pick_key_signature
-    from .notes import answer_for, is_correct, pick_notes
+    from .notes import answer_for, is_correct, pick_notes, recorded_answer
     from .summary import record_test, summarise, summary_from_history, to_points
 
 RETURNING_USER_WINDOW = timedelta(days=40)
@@ -187,6 +187,7 @@ class UserWorkflow:
             include_sharps=settings.include_sharps,
             include_flats=settings.include_flats,
             include_accidentals=settings.include_accidentals,
+            require_octave=settings.require_octave,
             key_signature=key,
             questions=[TestQuestion(index=i, note=note) for i, note in enumerate(test.notes)],
         )
@@ -196,12 +197,12 @@ class UserWorkflow:
         test = self._require_active_test(request.test_id)
         note = test.notes[request.question_index]
         timeout_ms = self._state.settings.question_timeout_seconds * 1000
-        correct = is_correct(note, request.answer)
+        correct = is_correct(note, request.answer, self._state.settings.require_octave)
         test.answers.append(
             AnsweredQuestion(
                 index=request.question_index,
                 note=note,
-                answer=request.answer,
+                answer=recorded_answer(note, request.answer, correct),
                 correct=correct,
                 elapsed_ms=min(request.elapsed_ms, timeout_ms),
             )

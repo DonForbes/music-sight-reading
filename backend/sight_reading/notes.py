@@ -117,9 +117,33 @@ def pick_notes(settings: Settings, rng: Random, key: KeySignature | None = None)
     return notes[: settings.num_questions]
 
 
+SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+ALTERATION: dict[Accidental, int] = {"natural": 0, "sharp": 1, "flat": -1}
+
+
+def midi_for(note: Note) -> int:
+    """The note's MIDI number (middle C, C4, is 60). B♯4 is C5 and C♭4 is B3."""
+    return 12 * (note.octave + 1) + SEMITONES[note.letter] + ALTERATION[note.accidental]
+
+
 def answer_for(note: Note) -> Answer:
     return Answer(letter=note.letter, accidental=note.accidental)
 
 
-def is_correct(note: Note, answer: Answer) -> bool:
-    return answer == answer_for(note)
+def is_correct(note: Note, answer: Answer, require_octave: bool = True) -> bool:
+    """Buttons must name the note as written; a played note must have the right pitch.
+
+    Played notes are compared by pitch, so any spelling of the right key counts, and only by
+    pitch class (any octave) when ``require_octave`` is off.
+    """
+    if answer.played_midi is None:
+        return (answer.letter, answer.accidental) == (note.letter, note.accidental)
+    difference = answer.played_midi - midi_for(note)
+    return difference == 0 if require_octave else difference % 12 == 0
+
+
+def recorded_answer(note: Note, answer: Answer, correct: bool) -> Answer:
+    """A correctly played note is recorded with the written spelling (G♭ rather than F♯)."""
+    if answer.played_midi is not None and correct:
+        return answer_for(note).model_copy(update={"played_midi": answer.played_midi})
+    return answer

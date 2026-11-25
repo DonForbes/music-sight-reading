@@ -160,6 +160,14 @@ export function SettingsDialog({ open, settings, guest, mode, onSave, onModeChan
           />
           Accidentals <small className="muted">(random ♯, ♭ and ♮ beside notes)</small>
         </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.requireOctave}
+            onChange={(e) => update('requireOctave', e.target.checked)}
+          />
+          Octave must match <small className="muted">(when playing notes on an instrument)</small>
+        </label>
         {numberField('questionTimeoutSeconds', 'Question time-out', 'seconds, 180–1000')}
         {guest
           ? numberField('historyRetentionDays', 'History retention', 'days, fixed at 48 hours for guests', true)

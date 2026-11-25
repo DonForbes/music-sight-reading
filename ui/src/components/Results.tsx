@@ -1,4 +1,4 @@
-import { answerLabel, noteLabel, type TestResult } from '../api'
+import { answerText, noteLabel, type TestResult } from '../api'
 
 interface Props {
   result: TestResult
@@ -40,7 +40,7 @@ export function Results({ result, onPlay, onHistory }: Props) {
               <td>
                 {noteLabel(q.note)} <small className="muted">{q.note.clef}</small>
               </td>
-              <td>{answerLabel(q.answer)}</td>
+              <td>{answerText(q.answer)}</td>
               <td className="num">{(q.elapsedMs / 1000).toFixed(1)}s</td>
               <td>
                 {q.correct ? (

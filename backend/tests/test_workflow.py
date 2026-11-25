@@ -31,7 +31,7 @@ from sight_reading.models import (
     UserWorkflowInput,
 )
 from sight_reading.keys import accidental_in_key
-from sight_reading.notes import answer_for
+from sight_reading.notes import answer_for, midi_for
 from sight_reading.temporal import create_worker
 from sight_reading.workflows import GUEST_HISTORY_RETENTION_DAYS, LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
 
@@ -159,6 +159,30 @@ async def test_sharps_use_a_key_signature_for_the_whole_test(client: Client) -> 
     assert key is not None and key.fifths > 0
     assert all(q.note.accidental == accidental_in_key(key, q.note.letter) for q in session.questions)
     assert (await handle.query(UserWorkflow.get_active_test)).key_signature == key
+
+
+async def test_played_notes_are_marked_by_pitch(client: Client) -> None:
+    _, handle = await login(client, "rachmaninoff")
+    session = await handle.execute_update(UserWorkflow.start_test, None)
+    assert session.require_octave
+    first, second = session.questions[0].note, session.questions[1].note
+
+    right = await answer(handle, session.test_id, 0, Answer(letter="C", played_midi=midi_for(first)))
+    assert right.correct
+    octave_up = await answer(handle, session.test_id, 1, Answer(letter="C", played_midi=midi_for(second) + 12))
+    assert not octave_up.correct
+
+    await handle.execute_update(UserWorkflow.update_settings, Settings(require_octave=False))
+    third = session.questions[2].note
+    any_octave = await answer(handle, session.test_id, 2, Answer(letter="C", played_midi=midi_for(third) - 12))
+    assert any_octave.correct
+
+    test = await handle.query(UserWorkflow.get_active_test)
+    assert test is not None
+    # Correctly played notes are recorded with the written spelling.
+    assert test.answers[0].answer == Answer(
+        letter=first.letter, accidental=first.accidental, played_midi=midi_for(first)
+    )
 
 
 async def test_out_of_order_answer_is_rejected(client: Client) -> None:

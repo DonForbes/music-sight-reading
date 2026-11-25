@@ -658,3 +658,44 @@ dialog.settings::backdrop {
   gap: 0.5rem;
   margin-left: 1.75rem;
 }
+
+/* Answering by playing a note into the microphone. */
+.listen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+}
+
+.listen-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.listen-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.listen .level {
+  width: 6rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--grid);
+  overflow: hidden;
+}
+
+.listen .level span {
+  display: block;
+  height: 100%;
+  background: var(--good);
+  transition: width 80ms linear;
+}
+
+.listen .heard {
+  min-width: 6.5rem;
+  font-variant-numeric: tabular-nums;
+}
