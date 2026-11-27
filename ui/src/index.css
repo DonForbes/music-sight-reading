@@ -268,19 +268,26 @@ select {
   object-fit: contain;
 }
 
-/* On narrow screens the stave moves from beside the fields to beside the title, scaled to the text. */
-.login-title {
-  display: flex;
-  align-items: center;
-  gap: 0.4em;
+/* The login screen gets the same bar as the signed-in app, title centred. The outer columns
+   match so the title stays centred whether or not the stave shows on the left. */
+.login-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
 }
 
-.login-title-stave {
+.login-header .title {
+  grid-column: 2;
+}
+
+/* On narrow screens a simplified stave (bolder lines, no key signature) moves from beside the fields into the bar. */
+.login-header-stave {
   display: none;
-  height: 1.2em;
+  grid-column: 1;
+  justify-self: start;
+  height: 32px;
   width: auto;
-  padding: 0.05em 0.1em;
-  border-radius: 0.2em;
+  padding: 2px 3px;
+  border-radius: 4px;
 }
 
 @media (max-width: 480px) {
@@ -292,7 +299,7 @@ select {
     display: none;
   }
 
-  .login-title-stave {
+  .login-header-stave {
     display: block;
   }
 }

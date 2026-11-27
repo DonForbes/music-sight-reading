@@ -57,66 +57,68 @@ export function Login({ config, onLogin, onGuest }: Props) {
   }
 
   return (
-    <main className="screen login">
-      <h1 className="login-title">
-        Sight Reading
-        <img className="login-title-stave paper" src="/stave-g-major.svg" alt="" />
-      </h1>
-      <p className="muted">Learn to name notes on the stave, against the clock.</p>
-      <form onSubmit={submit} className="stack">
-        <div className="login-fields">
-          <div className="stack">
-            <label htmlFor="username">Username</label>
-            <input
-              id="username"
-              autoFocus={userName === ''}
-              autoComplete="username"
-              maxLength={50}
-              value={userName}
-              onChange={(e) => setUserName(e.target.value)}
-            />
-            {userName.includes('@') && <p className="error small">Usernames cannot contain @.</p>}
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              autoFocus={userName !== ''}
-              type="password"
-              autoComplete="current-password"
-              maxLength={128}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+    <>
+      <header className="header login-header">
+        <img className="login-header-stave paper" src="/stave-icon.svg" alt="" />
+        <h1 className="title">Sight Reading</h1>
+      </header>
+      <main className="screen login">
+        <p className="muted">Learn to name notes on the stave, against the clock.</p>
+        <form onSubmit={submit} className="stack">
+          <div className="login-fields">
+            <div className="stack">
+              <label htmlFor="username">Username</label>
+              <input
+                id="username"
+                autoFocus={userName === ''}
+                autoComplete="username"
+                maxLength={50}
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+              />
+              {userName.includes('@') && <p className="error small">Usernames cannot contain @.</p>}
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                autoFocus={userName !== ''}
+                type="password"
+                autoComplete="current-password"
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <img className="login-stave paper" src="/stave-g-major.svg" alt="" />
           </div>
-          <img className="login-stave paper" src="/stave-g-major.svg" alt="" />
-        </div>
-        <p className="muted small">
-          New here? Choose a username and a password of at least {minLength} characters to create your account. Coming
-          back? Use the same username and password as before.
-        </p>
-        <button type="submit" className="primary" disabled={busy || !valid}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        {error && (
-          <p className="error" role="alert">
-            {error}
+          <p className="muted small">
+            New here? Choose a username and a password of at least {minLength} characters to create your account. Coming
+            back? Use the same username and password as before.
           </p>
-        )}
-      </form>
-      {config?.googleEnabled && (
-        <>
-          <p className="divider muted small">or</p>
-          <button type="button" className="secondary" onClick={() => window.location.assign(GOOGLE_SIGN_IN_URL)}>
-            Sign in with Google
+          <button type="submit" className="primary" disabled={busy || !valid}>
+            {busy ? 'Signing in…' : 'Sign in'}
           </button>
-        </>
-      )}
-      <p className="divider muted small">or</p>
-      <button type="button" className="secondary" disabled={busy} onClick={playAsGuest}>
-        Play as Guest
-      </button>
-      <p className="muted small">
-        No account needed. Your progress stays on this device and is forgotten after 48 hours without practice.
-      </p>
-    </main>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+        {config?.googleEnabled && (
+          <>
+            <p className="divider muted small">or</p>
+            <button type="button" className="secondary" onClick={() => window.location.assign(GOOGLE_SIGN_IN_URL)}>
+              Sign in with Google
+            </button>
+          </>
+        )}
+        <p className="divider muted small">or</p>
+        <button type="button" className="secondary" disabled={busy} onClick={playAsGuest}>
+          Play as Guest
+        </button>
+        <p className="muted small">
+          No account needed. Your progress stays on this device and is forgotten after 48 hours without practice.
+        </p>
+      </main>
+    </>
   )
 }
