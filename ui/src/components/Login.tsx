@@ -58,7 +58,10 @@ export function Login({ config, onLogin, onGuest }: Props) {
 
   return (
     <main className="screen login">
-      <h1>Sight Reading</h1>
+      <h1 className="login-title">
+        Sight Reading
+        <img className="login-title-stave paper" src="/stave-g-major.svg" alt="" />
+      </h1>
       <p className="muted">Learn to name notes on the stave, against the clock.</p>
       <form onSubmit={submit} className="stack">
         <div className="login-fields">
