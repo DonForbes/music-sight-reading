@@ -61,6 +61,7 @@ export function Login({ config, onLogin, onGuest }: Props) {
       <header className="header login-header">
         <img className="login-header-stave paper" src="/stave-icon.svg" alt="" />
         <h1 className="title">Sight Reading</h1>
+        <img className="login-header-stave paper" src="/stave-icon.svg" alt="" />
       </header>
       <main className="screen login">
         <p className="muted">Learn to name notes on the stave, against the clock.</p>

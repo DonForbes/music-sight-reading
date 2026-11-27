@@ -279,7 +279,8 @@ select {
   grid-column: 2;
 }
 
-/* On narrow screens a simplified stave (bolder lines, no key signature) moves from beside the fields into the bar. */
+/* On narrow screens a simplified stave (bolder lines, no key signature) moves from beside the fields into the bar,
+   one at each end. */
 .login-header-stave {
   display: none;
   grid-column: 1;
@@ -288,6 +289,11 @@ select {
   width: auto;
   padding: 2px 3px;
   border-radius: 4px;
+}
+
+.login-header .title + .login-header-stave {
+  grid-column: 3;
+  justify-self: end;
 }
 
 @media (max-width: 480px) {
