@@ -10,9 +10,9 @@ See [docs/specification.md](docs/specification.md) for the requirements and [doc
 
 | Path           | What it is                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend/`     | Python 3.13 service: the Temporal worker and a FastAPI REST API in one process. All Temporal calls happen here.                                                           |
+| `backend/`     | Python 3.13 service: the Temporal worker and a FastAPI REST API in one process. All of the UI's Temporal calls happen here.                                                |
 | `composer/`    | Python 3.13 Temporal worker that writes short piano sight-reading pieces as MusicXML with a [Pydantic AI](https://ai.pydantic.dev/) agent. See [Composer](#composer). |
-| `ui/`          | React + TypeScript (Vite) single-page app, served by unprivileged nginx. Notation is drawn with [VexFlow](https://www.vexflow.com/). nginx proxies `/api` to the backend. |
+| `ui/`          | React + TypeScript (Vite) single-page app, served by unprivileged nginx. Single notes are drawn with [VexFlow](https://www.vexflow.com/), sight-reading pieces with [Verovio](https://www.verovio.org). nginx proxies `/api` to the backend. |
 | `compose.yaml` | Local stack: backend and UI, plus an optional Temporal dev server (data persisted to a volume).                                                                           |
 | `temporal.toml` | Temporal connection and auth profiles for the backend (SDK environment configuration).                                                                                 |
 | `k8s/`         | Kustomize manifests for Kubernetes behind a Traefik ingress controller: `base/` (committed), `local/` (git-ignored overlay with your Temporal settings and credentials), `optional/temporal-dev` (a throw-away Temporal dev server). |
@@ -93,7 +93,7 @@ pnpm dev
 ### Tests
 
 ```bash
-cd backend && uv run pytest     # note picking, summaries and workflow tests (time-skipping Temporal test server, replay check)
+cd backend && uv run pytest     # note picking, summaries, workflow and tune tests (time-skipping test server, a local dev server for listings, replay check)
 cd composer && uv run pytest    # MusicXML checks, the agent, and the durable piece workflow against a scripted model
 cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-detection tests (vitest)
 ```
@@ -148,9 +148,18 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 
+## Sight reading
+
+**Play: Sight Reading** on the home screen offers the user's last 10 pieces or a new one at their grade (`gradeLevel` in Settings).
+
+- **A new piece.** The API first lists the running `PieceWorkflow`s. Each one's memo holds its grade, creation time and status, so one listing finds the ready pieces at the user's grade without querying each workflow, and without custom search attributes. It gives the user one they haven't seen. If there isn't one, `compose_tune` starts a new piece, which then joins the shared cache for other users. While one of the user's pieces is still composing, asking again returns that piece rather than starting another AI run.
+- **While a piece is composed,** the UI polls `/api/pieces/{name}` every 4 seconds and scrolls a line of "working" phrases along the bottom of the screen.
+- **Playing.** The piece fills the screen, laid out for a phone held upright, with the screen kept on (Screen Wake Lock). The app asks for a portrait lock where the browser allows one. The player gets 30 seconds to look through it, then the screen flashes, and the music stays up until they tap **Finished**.
+- **Engraving.** [Verovio](https://www.verovio.org) (LGPL-3.0) draws the MusicXML as SVG at the screen's width. Its WebAssembly build is about 8 MB, so it is loaded only when a piece is first shown, and the service worker caches it then rather than at install.
+
 ## Composer
 
-`composer/` is a separate Temporal worker, on its own task queue (`music-composer`), that writes original piano sight-reading pieces for a grade. For now it is used from its command-line tool. Linking it to the user workflow and the UI comes later. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
+`composer/` is a separate Temporal worker, on its own task queue (`music-composer`), that writes original piano sight-reading pieces for a grade. The backend starts pieces for users (see [Sight reading](#sight-reading)); the command-line tool can also start and fetch them directly. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
 
 - **One workflow per piece.** `PieceWorkflow` has the ID `piece-<name>`. The name is three lower-case letters or digits that identify the piece. Its input is the grade (1–8, the ABRSM piano grades the app uses), the name and `keep_days` (default 7). It records when it was created, composes the piece, then keeps it for `keep_days` and completes.
 - **Query `get_piece`.** It returns the name, grade, creation and expiry times, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, and the MusicXML once the piece is ready. Temporal can still answer the query after the workflow has finished, for as long as the namespace keeps its history.
@@ -187,11 +196,15 @@ The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user'
 | `POST /api/me/tests/{testId}/answers`          | update `submit_answer` (checks it, returns result)                                   |
 | `POST /api/me/tests/{testId}/abandon`          | update `abandon_test`                                                                |
 | `GET /api/me/history`                          | query `get_history`                                                                  |
+| `GET /api/me/tunes`                            | query `get_tunes` (the latest 10 sight-reading pieces)                               |
+| `POST /api/me/tunes/new`                       | lists ready `PieceWorkflow`s; then update `add_tune`, or update `compose_tune` (starts a child piece) |
+| `GET /api/pieces/{name}`                       | query `get_piece` on `piece-<name>` (the composer's workflow)                         |
 | `GET /api/healthz`                             | liveness: the worker is running                                                      |
 
 Other status codes:
 
 - `404`: the user's workflow has closed because history retention expired. The session is cleared and the UI returns to the sign-in screen.
+- `404` from `/api/pieces/{name}`: the piece has expired. The session is kept.
 - `409`: the workflow's validator rejected an update, for example an answer sent out of order.
 - Password sign-in can also return:
   - `401`: wrong password
@@ -212,6 +225,7 @@ Other status codes:
 - **Timers.** The main loop waits on one deadline:
   - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
   - Between tests, the deadline is the history-retention period. Every update resets it. If it expires, the workflow completes.
+- **Sight-reading pieces.** The user's workflow keeps the pieces they have been given (`tunes`, newest first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. `add_tune` records a piece from the shared cache. `compose_tune` starts a new `PieceWorkflow` as a child on the composer's task queue with `ParentClosePolicy.ABANDON`, so the piece keeps running, and stays available to other users, after the user's workflow closes. See [Sight reading](#sight-reading).
 - **Continue-as-new.** When Temporal suggests it, individual tests are rolled up into daily totals, and into weekly totals once the history nears 2 MB. Raw counts are kept so averages stay exact. Settings, history and any test in progress carry over to the new run.
 
 ## How I've read the gaps in the spec

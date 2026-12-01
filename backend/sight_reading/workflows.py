@@ -4,12 +4,14 @@ import asyncio
 from datetime import datetime, timedelta
 
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
+from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from .models import (
         AbandonTestRequest,
         ActiveTest,
+        ComposeTuneRequest,
         AnsweredQuestion,
         AnswerResult,
         Granularity,
@@ -29,11 +31,13 @@ with workflow.unsafe.imports_passed_through():
         TestQuestion,
         TestResult,
         TestSession,
+        Tune,
         UserState,
         UserWorkflowInput,
     )
     from .keys import pick_key_signature
     from .notes import answer_for, is_correct, pick_notes, recorded_answer
+    from .pieces import PIECE_NAME_ALPHABET, PIECE_WORKFLOW_TYPE, PieceRequest, piece_workflow_id
     from .summary import record_test, summarise, summary_from_history, to_points
 
 RETURNING_USER_WINDOW = timedelta(days=40)
@@ -42,6 +46,10 @@ MAX_FAILED_LOGINS = 10
 LOCKOUT_DURATION = timedelta(minutes=10)
 # Guests can't change this: a guest who stops playing for two days is forgotten.
 GUEST_HISTORY_RETENTION_DAYS = 2
+# Sight-reading pieces remembered per user; the UI offers the latest ten.
+MAX_TUNES = 50
+# Random piece names tried before giving up, if the names drawn are already in use.
+PIECE_NAME_ATTEMPTS = 10
 
 
 @workflow.defn
@@ -237,6 +245,37 @@ class UserWorkflow:
     def _validate_abandon_test(self, request: AbandonTestRequest) -> None:
         self._require_active_test(request.test_id)
 
+    @workflow.update
+    def add_tune(self, tune: Tune) -> Tune:
+        """Records a piece from the shared cache that the API has picked for this user."""
+        return self._record_tune(tune)
+
+    @workflow.update
+    async def compose_tune(self, request: ComposeTuneRequest) -> Tune:
+        """Starts a new piece at the user's grade and records it.
+
+        The piece is a child PieceWorkflow on the composer's task queue. It is abandoned rather than
+        closed with this workflow, so it keeps running and stays in the shared cache for other users,
+        whatever happens to this one.
+        """
+        rng = workflow.random()
+        for _ in range(PIECE_NAME_ATTEMPTS):
+            name = "".join(rng.choice(PIECE_NAME_ALPHABET) for _ in range(3))
+            try:
+                piece = await workflow.start_child_workflow(
+                    PIECE_WORKFLOW_TYPE,
+                    PieceRequest(grade=request.grade, name=name, keep_days=request.keep_days),
+                    id=piece_workflow_id(name),
+                    task_queue=request.task_queue,
+                    parent_close_policy=ParentClosePolicy.ABANDON,
+                )
+            except WorkflowAlreadyStartedError:
+                continue
+            return self._record_tune(
+                Tune(name=name, run_id=piece.first_execution_run_id, grade=request.grade, created_at=workflow.now())
+            )
+        raise ApplicationError("Could not find a free name for a new piece; please try again", type="NoFreePieceName")
+
     # ----- signals -----
 
     @workflow.signal
@@ -269,7 +308,19 @@ class UserWorkflow:
     def get_active_test(self) -> ActiveTest | None:
         return self._state.active_test
 
+    @workflow.query
+    def get_tunes(self) -> list[Tune]:
+        """The pieces the user has been given, newest first."""
+        return self._state.tunes
+
     # ----- helpers -----
+
+    def _record_tune(self, tune: Tune) -> Tune:
+        tune = tune.model_copy(update={"shown_at": workflow.now()})
+        others = [t for t in self._state.tunes if (t.name, t.run_id) != (tune.name, tune.run_id)]
+        self._state.tunes = [tune, *others][:MAX_TUNES]
+        self._touch()
+        return tune
 
     def _login(self, user_name: str) -> LoginResult:
         self._state.previous_login_at = self._state.last_login_at

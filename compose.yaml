@@ -43,6 +43,8 @@ services:
       TEMPORAL_NAMESPACE:
       TEMPORAL_API_KEY:
       TASK_QUEUE: sight-reading
+      # Where the backend starts new sight-reading pieces: must match the composer's queue.
+      COMPOSER_TASK_QUEUE: music-composer
       # Sign-in (see .env.example). Without SESSION_SECRET, sessions end when the backend restarts.
       SESSION_SECRET:
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}

@@ -33,6 +33,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: backend-config
+            # COMPOSER_TASK_QUEUE, so new pieces start on the queue the composer listens on.
+            - configMapRef:
+                name: composer-config
             # Optional API key for Temporal Cloud (see the README).
             - secretRef:
                 name: temporal-credentials

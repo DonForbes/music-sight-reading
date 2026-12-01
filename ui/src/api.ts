@@ -137,6 +137,32 @@ export interface Summary {
   lastPlayedOn: string | null
 }
 
+/** A sight-reading piece the user has been given (newest first from /me/tunes). */
+export interface Tune {
+  name: string
+  runId: string
+  grade: number
+  createdAt: string
+  title: string | null
+  shownAt: string | null
+}
+
+export type PieceStatus = 'composing' | 'ready' | 'failed'
+
+/** A piece written by the composer. musicxml is set once status is 'ready'. */
+export interface Piece {
+  name: string
+  grade: number
+  status: PieceStatus
+  createdAt: string
+  expiresAt: string | null
+  title: string | null
+  timeSignature: string | null
+  bars: number | null
+  musicxml: string | null
+  error: string | null
+}
+
 export const SETTINGS_LIMITS = {
   numQuestions: { min: 3, max: 20 },
   questionTimeoutSeconds: { min: 180, max: 1000 },
@@ -230,6 +256,10 @@ export const api = {
   abandonTest: (testId: string) => request<TestResult>('POST', `/me/tests/${encodeURIComponent(testId)}/abandon`),
   history: () => request<HistoryResponse>('GET', '/me/history'),
   summary: () => request<Summary>('GET', '/me/summary'),
+  tunes: () => request<Tune[]>('GET', '/me/tunes'),
+  // An unseen piece from the shared cache, or a new one (status 'composing') to poll with piece().
+  newTune: () => request<Piece>('POST', '/me/tunes/new'),
+  piece: (name: string) => request<Piece>('GET', `/pieces/${encodeURIComponent(name)}`),
 }
 
 const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯', flat: '♭' }

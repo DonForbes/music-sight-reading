@@ -5269,7 +5269,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
           <path data-graph-role="automatic-crossover-underlay" d="M 660 83.95 L 820 83.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="api" data-edge-to="temporal" data-edge-label="updates / queries" data-edge-key="3" data-edge-id="client-calls" data-composition-points="660,83.95;820,83.95" data-composition-crossover="halo" data-composition-independent="true" d="M 660 83.95 L 820 83.95" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="api" data-edge-to="temporal" data-edge-label="updates / queries / list" data-edge-key="3" data-edge-id="client-calls" data-composition-points="660,83.95;820,83.95" data-composition-crossover="halo" data-composition-independent="true" d="M 660 83.95 L 820 83.95" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
           <path data-graph-role="automatic-crossover-underlay" d="M 820 99 L 748 99 Q 740 99 740 107 L 740 264 Q 740 272 732 272 L 660 272" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5297,7 +5297,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
           <path data-graph-role="automatic-crossover-underlay" d="M 660 432 L 820 432" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="userwf" data-edge-to="piecewf" data-edge-label="planned: pieces" data-edge-key="10" data-edge-id="planned" data-composition-points="660,432;820,432" data-composition-crossover="halo" data-composition-independent="true" d="M 660 432 L 820 432" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-edge-from="userwf" data-edge-to="piecewf" data-edge-label="child · abandoned" data-edge-key="10" data-edge-id="child-piece" data-composition-points="660,432;820,432" data-composition-crossover="halo" data-composition-independent="true" d="M 660 432 L 820 432" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
 
         <!-- Components -->
@@ -5324,8 +5324,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="345" y="106" class="t-muted" font-size="9" text-anchor="middle">nginx proxy in Compose</text>
         </g>
 
-        <g id="node-ui" data-node-id="ui" data-node-label="UI container" tabindex="0" role="button" aria-label="Focus UI container, nginx + React build, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="nginx + React build" data-node-context="Architecture component">
-          <title>UI container · nginx + React build · Architecture component</title>
+        <g id="node-ui" data-node-id="ui" data-node-label="UI container" tabindex="0" role="button" aria-label="Focus UI container, nginx + React (Verovio), Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="nginx + React (Verovio)" data-node-context="Architecture component">
+          <title>UI container · nginx + React (Verovio) · Architecture component</title>
           <rect x="270" y="240" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="270" y="240" width="150" height="64" rx="8" class="c-frontend" data-animate="node" style="--step:2" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(276 246) scale(0.6875)">
@@ -5335,7 +5335,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="345" y="270" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">UI container</text>
-        <text data-detail="context" x="345" y="286" class="t-muted" font-size="9" text-anchor="middle">nginx + React build</text>
+        <text data-detail="context" x="345" y="286" class="t-muted" font-size="9" text-anchor="middle">nginx + React (Verovio)</text>
         </g>
 
         <g id="node-api" data-node-id="api" data-node-label="REST API" tabindex="0" role="button" aria-label="Focus REST API, FastAPI :8000, Backend container (Python)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="FastAPI :8000" data-node-context="Backend container (Python)">
@@ -5451,9 +5451,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="438.4" y="72" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
           <text x="465" y="82" class="t-edge-emphasis" font-size="8" text-anchor="middle">/api REST</text>
         </g>
-        <g data-detail="context" data-edge-from="api" data-edge-to="temporal" data-edge-label="updates / queries" data-edge-key="3" data-edge-id="client-calls">
-          <rect x="694.2" y="63.95" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="740" y="73.95" class="t-edge-emphasis" font-size="8" text-anchor="middle">updates / queries</text>
+        <g data-detail="context" data-edge-from="api" data-edge-to="temporal" data-edge-label="updates / queries / list" data-edge-key="3" data-edge-id="client-calls">
+          <rect x="677.4" y="63.95" width="125.19999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="740" y="73.95" class="t-edge-emphasis" font-size="8" text-anchor="middle">updates / queries / list</text>
         </g>
         <g data-detail="context" data-edge-from="temporal" data-edge-to="worker" data-edge-label="queue sight-reading" data-edge-key="4" data-edge-id="poll">
           <rect x="689.4" y="165.5" width="101.2" height="14" rx="3" class="c-mask"/>
@@ -5479,9 +5479,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="1003.6" y="252" width="62.8" height="14" rx="3" class="c-mask"/>
           <text x="1035" y="262" class="t-edge-security" font-size="8" text-anchor="middle">model calls</text>
         </g>
-        <g data-detail="context" data-edge-from="userwf" data-edge-to="piecewf" data-edge-label="planned: pieces" data-edge-key="10" data-edge-id="planned">
-          <rect x="699" y="412" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="740" y="422" class="t-edge-dashed" font-size="8" text-anchor="middle">planned: pieces</text>
+        <g data-detail="context" data-edge-from="userwf" data-edge-to="piecewf" data-edge-label="child · abandoned" data-edge-key="10" data-edge-id="child-piece">
+          <rect x="694.2" y="412" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="740" y="422" class="t-edge-default" font-size="8" text-anchor="middle">child · abandoned</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
@@ -5709,6 +5709,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>POST /api/login: update-with-start (USE_EXISTING), id sight-reading-&lt;name&gt;</li>
           <li>start_test, submit_answer, abandon_test, update_settings: workflow updates</li>
           <li>get_history, get_settings: queries</li>
+          <li>POST /api/me/tunes/new: list ready pieces by memo, then add_tune or compose_tune</li>
         </ul>
       </div>
 
@@ -5739,14 +5740,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot rose"></div>
-          <h3>Composer (new)</h3>
+          <h3>Composer and sight reading</h3>
         </div>
         <ul>
-          <li>PieceWorkflow per piece: grade 1-8, 3-character name, creation date; kept keep_days (default 7)</li>
-          <li>Pydantic AI agent with TemporalDurability: agent loop and MusicXML checks run in the workflow</li>
-          <li>Each model request is its own activity; COMPOSER_MODEL picks Claude or OpenAI</li>
-          <li>API key from .env or the composer-llm Secret, never in git</li>
-          <li>Planned (dashed): the user workflow and UI will request pieces</li>
+          <li>PieceWorkflow per piece: grade, 3-character name, creation date; kept 7 days</li>
+          <li>Pydantic AI agent with TemporalDurability: each model request is an activity</li>
+          <li>UserWorkflow keeps each user&#39;s pieces; compose_tune starts a child PieceWorkflow</li>
+          <li>Child is abandoned, so pieces outlive the user and form a shared cache</li>
+          <li>Memo (grade, status) lets one listing find unseen ready pieces</li>
         </ul>
       </div>
 

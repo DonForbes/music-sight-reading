@@ -7,10 +7,16 @@ import { Home } from './components/Home'
 import { Login } from './components/Login'
 import { Results } from './components/Results'
 import { SettingsDialog } from './components/SettingsDialog'
+import { SightReading } from './components/SightReading'
 import { UpdatePrompt } from './components/UpdatePrompt'
 import { applyMode, loadMode, type Mode } from './theme'
 
-type Screen = { name: 'home' } | { name: 'game'; run: number } | { name: 'results'; result: TestResult } | { name: 'history' }
+type Screen =
+  | { name: 'home' }
+  | { name: 'game'; run: number }
+  | { name: 'results'; result: TestResult }
+  | { name: 'history' }
+  | { name: 'sight-reading' }
 
 /** Google sign-in failures come back as /?login_error=…; show the message once and tidy the URL. */
 function takeLoginError(): string | null {
@@ -97,6 +103,7 @@ export default function App() {
   const home = () => setScreen({ name: 'home' })
   const play = () => setScreen({ name: 'game', run: Date.now() })
   const history = () => setScreen({ name: 'history' })
+  const sightReading = () => setScreen({ name: 'sight-reading' })
 
   return (
     <>
@@ -116,6 +123,7 @@ export default function App() {
             returningUser={user.returningUser}
             hasHistory={user.hasHistory}
             onPlay={play}
+            onSightReading={sightReading}
             onHistory={history}
             onLogout={logout}
             onError={handleError}
@@ -131,6 +139,9 @@ export default function App() {
             onQuit={home}
             onError={handleError}
           />
+        )}
+        {screen.name === 'sight-reading' && (
+          <SightReading grade={user.settings.gradeLevel} onHome={home} onError={handleError} />
         )}
         {screen.name === 'results' && <Results result={screen.result} onPlay={play} onHistory={history} />}
         {screen.name === 'history' && (

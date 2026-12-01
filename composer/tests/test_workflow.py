@@ -93,6 +93,8 @@ async def test_composes_then_keeps_the_piece_for_keep_days(client: Client):
     assert piece.info and piece.info.title == "Morning Walk" and piece.info.bars == 4
     assert piece.musicxml and piece.musicxml.startswith("<?xml")
     assert piece.expires_at - piece.created_at == timedelta(days=7)
+    memo = await (await handle.describe()).memo()
+    assert memo == {"grade": 1, "created_at": piece.created_at.isoformat(), "status": "ready", "title": "Morning Walk"}
 
     # Time skips while the test waits on the result: the workflow sleeps out its seven days.
     await handle.result()

@@ -41,6 +41,11 @@ class PieceWorkflow(PydanticAIWorkflow):
 
     @workflow.run
     async def run(self, request: PieceRequest) -> None:
+        # The memo lets callers find ready pieces by grade from a plain workflow listing, without
+        # querying each one or registering search attributes on the server.
+        workflow.upsert_memo(
+            {"grade": request.grade, "created_at": self._created_at.isoformat(), "status": PieceStatus.COMPOSING.value}
+        )
         rng = workflow.random()
         key = rng.choice(keys_for(request.grade))
         compose = ComposeRequest(
@@ -53,6 +58,7 @@ class PieceWorkflow(PydanticAIWorkflow):
         )
         try:
             self._piece = await self._compose(compose)
+            workflow.upsert_memo({"status": PieceStatus.READY.value, "title": self._piece.info.title})
         except Exception as err:
             # The workflow fails; get_piece still answers on the closed workflow, with the reason.
             self._error = f"{type(err).__name__}: {err.cause if getattr(err, 'cause', None) else err}"

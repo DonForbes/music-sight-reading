@@ -179,6 +179,42 @@ class SummaryResponse(ApiModel):
     last_played_on: date | None
 
 
+class Tune(ApiModel):
+    """A sight-reading piece the user has been given. The piece itself lives in the composer's
+    PieceWorkflow (piece-<name>); names are reused after a piece expires, so the workflow's run ID
+    identifies the exact piece."""
+
+    name: str
+    run_id: str
+    grade: int
+    # When the piece was started (for display).
+    created_at: datetime
+    title: str | None = None
+    # Set by the workflow when the tune is added to the user's list.
+    shown_at: datetime | None = None
+
+
+class ComposeTuneRequest(ApiModel):
+    grade: int = Field(ge=1, le=8)
+    task_queue: str
+    keep_days: int = Field(default=7, ge=1)
+
+
+class PieceView(ApiModel):
+    """A piece as the UI sees it. musicxml is set once status is "ready"."""
+
+    name: str
+    grade: int
+    status: str  # composing, ready or failed
+    created_at: datetime
+    expires_at: datetime | None = None
+    title: str | None = None
+    time_signature: str | None = None
+    bars: int | None = None
+    musicxml: str | None = None
+    error: str | None = None
+
+
 class UserState(ApiModel):
     """Everything the workflow needs to carry across continue-as-new."""
 
@@ -201,6 +237,8 @@ class UserState(ApiModel):
     locked_until: datetime | None = None
     # Guest accounts are tied to one device and always keep history for GUEST_HISTORY_RETENTION_DAYS.
     guest: bool = False
+    # Sight-reading pieces the user has been given, newest first (at most MAX_TUNES).
+    tunes: list[Tune] = []
 
 
 class UserWorkflowInput(ApiModel):

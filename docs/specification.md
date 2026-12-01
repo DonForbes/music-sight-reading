@@ -218,9 +218,41 @@ When the limit is reached the API answers 429 with a `Retry-After` header. This 
 
 The lockout rule (10 failures, 10 minutes) and the password length (5 to 128 characters) are fixed in the code.
 
+# Sight reading
+
+The home screen has a second game, **Play: Sight Reading**, next to **Play: Name the note**. It shows a short piano piece at the user's grade (the grade in their settings) for them to play.
+
+## Choosing a piece
+
+The screen offers:
+
+- **A new piece** at the user's grade.
+- **Up to 10 previous pieces**, newest first, each with its title, grade and the date it was shown. A previous piece can be opened again for as long as it exists. Pieces are kept for 7 days; an expired one says so.
+
+## A new piece
+
+1. If one of the user's pieces is still being composed, that piece is used again; a user never has two being composed at once.
+2. Otherwise the backend looks for a finished piece at the user's grade that they haven't been shown. Pieces are shared: any user's piece can be given to another user at the same grade. If there is one, it is added to the user's pieces and shown.
+3. Otherwise a new piece is composed for them (see [Composer service](#composer-service)). Composing takes a minute or two. Meanwhile a status line scrolls along the bottom of the screen with what the AI might be doing ("Choosing a key…", "Counting beats…"), and the piece opens as soon as it is ready. The user can go back to the home screen while they wait.
+
+## Playing a piece
+
+- The piece fills the screen, laid out for a phone held upright. The app asks for portrait orientation where the browser allows it.
+- The screen stays on until the user taps **Finished**.
+- The user has 30 seconds to look through the piece; a countdown shows the time left. Then the screen flashes once, and the music stays up until **Finished**.
+- **Finished** returns to the piece list.
+
+## How pieces are kept
+
+The user workflow keeps the pieces each user has been shown: their name, grade, when they were composed and when they were shown, newest first, up to 50. Each piece is identified by its name and the piece workflow's run ID, because a name is reused once its piece expires.
+
+A new piece is started by the user workflow as a child workflow on the composer's task queue. The child is *abandoned* rather than closed with its parent, so it keeps running for its 7 days whatever happens to the user's workflow. The pieces form a cache that every user benefits from.
+
+To find a piece the user hasn't seen, the backend lists the running piece workflows. Each piece keeps its grade, creation time and status (`composing` or `ready`) in its memo, so the listing alone shows which pieces are ready at which grade.
+
 # Composer service
 
-The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), on its own task queue (`music-composer`), so it can be deployed and scaled apart from the backend. For now it is started from its command-line tool. Connecting it to the user workflow and the UI is planned and will be specified here.
+The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), on its own task queue (`music-composer`), so it can be deployed and scaled apart from the backend. The backend starts pieces for users (see [Sight reading](#sight-reading)); its command-line tool can also start and fetch pieces directly.
 
 ## Piece workflow
 
@@ -232,7 +264,7 @@ Each piece is one workflow, `PieceWorkflow`, with the ID `piece-<name>`.
 | `name` | Three lower-case letters or digits that identify the piece. Starting a second piece with a name that is still running is refused. |
 | `keep_days` | How long the piece stays available. Default 7 days. |
 
-The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It then keeps the piece for `keep_days` and completes. If the piece can't be composed, the workflow fails straight away.
+The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It keeps its grade, creation date and status in its memo, and its title once the piece is ready. It then keeps the piece for `keep_days` and completes. If the piece can't be composed, the workflow fails straight away.
 
 The query `get_piece` returns the name, grade, creation and expiry dates, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, the model used, the reason for a failure, and the MusicXML once the piece is ready. Temporal answers the query after the workflow has closed too, for as long as the namespace keeps its history.
 
@@ -265,5 +297,5 @@ The keys are those of [the table of scales](#table-of-scales-used-for-each-grade
 |---|---|
 | `COMPOSER_MODEL` | Pydantic AI model id, `<provider>:<model>`. Default `anthropic:claude-opus-5-5`; `openai:<model>` also works. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for the model's provider. Set it in `.env` locally, or in the `composer-llm` Secret on Kubernetes. Never commit it. |
-| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`). |
+| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`). The backend reads it too, to start pieces where the composer listens. |
 | `TEMPORAL_*` | The Temporal connection, shared with the backend. |

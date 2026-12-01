@@ -16,7 +16,7 @@ from typing import Annotated
 from urllib.parse import quote, urlencode
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field
 from starlette.middleware.sessions import SessionMiddleware
@@ -35,6 +35,7 @@ from .config import Config
 from .models import (
     AbandonTestRequest,
     Answer,
+    ComposeTuneRequest,
     AnswerResult,
     ApiModel,
     HistoryResponse,
@@ -42,13 +43,24 @@ from .models import (
     LoginResult,
     PasswordAttempt,
     PasswordRegistration,
+    PieceView,
     Settings,
     StartTestRequest,
     SubmitAnswerRequest,
     SummaryResponse,
     TestResult,
     TestSession,
+    Tune,
     UserWorkflowInput,
+)
+from .pieces import (
+    COMPOSER_TASK_QUEUE,
+    PIECE_KEEP_DAYS,
+    PIECE_NAME_PATTERN,
+    PieceGone,
+    find_unseen_piece,
+    get_piece,
+    piece_view,
 )
 from .ratelimit import RateLimiter
 from .summary import summary_view
@@ -405,3 +417,61 @@ async def get_history(user: UserDep) -> HistoryResponse:
 @app.get("/api/me/summary")
 async def get_summary(user: UserDep) -> SummaryResponse:
     return summary_view(await user.query(UserWorkflow.get_summary), datetime.now(UTC))
+
+
+# ----- sight-reading pieces -----
+
+# The UI offers this many of the user's previous pieces.
+RECENT_TUNES = 10
+
+
+@app.get("/api/me/tunes")
+async def get_tunes(user: UserDep) -> list[Tune]:
+    """The user's most recent sight-reading pieces, newest first."""
+    return (await user.query(UserWorkflow.get_tunes))[:RECENT_TUNES]
+
+
+@app.post("/api/me/tunes/new")
+async def new_tune(user: UserDep, client: ClientDep) -> PieceView:
+    """A piece the user hasn't seen, at their grade: from the shared cache if there is one, else a new one.
+
+    A new piece takes a while; it comes back with status "composing" and the UI polls
+    /api/pieces/{name} until it is ready. While one of the user's pieces is still composing, that
+    piece is returned again rather than starting another.
+    """
+    settings, tunes = await asyncio.gather(user.query(UserWorkflow.get_settings), user.query(UserWorkflow.get_tunes))
+    grade = settings.grade_level
+
+    if tunes:
+        latest = tunes[0]
+        try:
+            piece = await get_piece(client, latest.name, latest.run_id)
+        except PieceGone:
+            piece = None
+        if piece is not None and piece.status == "composing":
+            return piece_view(piece)
+
+    cached = await find_unseen_piece(client, grade, tunes)
+    if cached is not None:
+        tune = await user.execute_update(UserWorkflow.add_tune, cached)
+        try:
+            return piece_view(await get_piece(client, tune.name, tune.run_id))
+        except PieceGone:
+            pass  # Expired between the listing and now; compose a new one instead.
+
+    tune = await user.execute_update(
+        UserWorkflow.compose_tune,
+        ComposeTuneRequest(grade=grade, task_queue=COMPOSER_TASK_QUEUE, keep_days=PIECE_KEEP_DAYS),
+    )
+    return PieceView(name=tune.name, grade=tune.grade, status="composing", created_at=tune.created_at)
+
+
+@app.get("/api/pieces/{name}")
+async def get_piece_view(
+    _user: UserDep, client: ClientDep, name: Annotated[str, Path(pattern=PIECE_NAME_PATTERN)]
+) -> PieceView:
+    """A piece's status, and its MusicXML once it is ready. Any signed-in user may read any piece."""
+    try:
+        return piece_view(await get_piece(client, name))
+    except PieceGone:
+        raise HTTPException(404, "That piece has expired and is no longer available") from None

@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, type Piece, type Tune } from '../api'
+import { PiecePlayer } from './PiecePlayer'
+import { StatusTicker } from './StatusTicker'
+
+// How often to ask whether a piece being composed is ready.
+const POLL_MS = 4000
+
+type ReadyPiece = Piece & { musicxml: string }
+type Mode = { name: 'pick' } | { name: 'composing'; piece: Piece } | { name: 'playing'; piece: ReadyPiece }
+
+const isReady = (piece: Piece): piece is ReadyPiece => piece.status === 'ready' && piece.musicxml !== null
+
+const shownOn = (tune: Tune) =>
+  new Date(tune.shownAt ?? tune.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+interface Props {
+  grade: number
+  onHome: () => void
+  onError: (error: unknown) => void
+}
+
+/** Pick one of the last ten pieces or a new one; a new one may have to be composed first. */
+export function SightReading({ grade, onHome, onError }: Props) {
+  const [tunes, setTunes] = useState<Tune[] | null>(null)
+  const [mode, setMode] = useState<Mode>({ name: 'pick' })
+  const [message, setMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Sign-in problems go to the app; anything else about a piece is shown here.
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) onError(e)
+      else setMessage(e instanceof Error ? e.message : 'Something went wrong')
+      setMode({ name: 'pick' })
+    },
+    [onError],
+  )
+
+  const loadTunes = useCallback(() => {
+    api.tunes().then(setTunes, fail)
+  }, [fail])
+
+  useEffect(loadTunes, [loadTunes])
+
+  const show = useCallback(
+    (piece: Piece) => {
+      if (isReady(piece)) setMode({ name: 'playing', piece })
+      else if (piece.status === 'composing') setMode({ name: 'composing', piece })
+      else fail(new Error(`That piece couldn't be written${piece.error ? `: ${piece.error}` : '.'}`))
+    },
+    [fail],
+  )
+
+  const open = async (load: () => Promise<Piece>) => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      show(await load())
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // While composing, poll until the piece is ready or has failed.
+  const composing = mode.name === 'composing' ? mode.piece.name : null
+  useEffect(() => {
+    if (composing === null) return
+    let cancelled = false
+    const timer = setInterval(() => {
+      api.piece(composing).then(
+        (piece) => !cancelled && piece.status !== 'composing' && show(piece),
+        (e) => !cancelled && fail(e),
+      )
+    }, POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [composing, show, fail])
+
+  if (mode.name === 'playing') {
+    return (
+      <PiecePlayer
+        piece={mode.piece}
+        onFinished={() => {
+          setMode({ name: 'pick' })
+          loadTunes()
+        }}
+      />
+    )
+  }
+
+  if (mode.name === 'composing') {
+    return (
+      <section className="screen stack composing">
+        <h2>Writing a new piece</h2>
+        <p className="muted">
+          There wasn't a grade {mode.piece.grade} piece you haven't seen, so a new one is being composed for you. This
+          usually takes a minute or two; it will open as soon as it's ready.
+        </p>
+        <button type="button" className="secondary big" onClick={onHome}>
+          Back to home
+        </button>
+        <StatusTicker />
+      </section>
+    )
+  }
+
+  return (
+    <section className="screen stack sight-reading">
+      <h2>Sight reading</h2>
+      <p className="muted">
+        You get 30 seconds to look through a piece, then the screen flashes: play it through, and tap Finished.
+      </p>
+      {message && (
+        <p className="error" role="alert">
+          {message}
+        </p>
+      )}
+      <button type="button" className="primary big" disabled={busy} onClick={() => open(api.newTune)}>
+        {busy ? 'Finding a piece…' : `New grade ${grade} piece`}
+      </button>
+      {tunes && tunes.length > 0 && (
+        <fieldset className="tile-group">
+          <legend>Previous pieces</legend>
+          <ul className="tune-list">
+            {tunes.map((tune) => (
+              <li key={`${tune.name}-${tune.runId}`}>
+                <button type="button" className="tune" disabled={busy} onClick={() => open(() => api.piece(tune.name))}>
+                  <span className="tune-title">{tune.title ?? 'New piece'}</span>
+                  <span className="muted small">
+                    Grade {tune.grade} · {shownOn(tune)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
+      <button type="button" className="link" onClick={onHome}>
+        Back to home
+      </button>
+    </section>
+  )
+}
