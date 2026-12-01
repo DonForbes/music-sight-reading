@@ -15,12 +15,21 @@ configMapGenerator:
     behavior: merge
     envs:
       - temporal.env
+  # To choose a different composer model, uncomment and add COMPOSER_MODEL=... to composer.env.
+  #- name: composer-config
+  #  behavior: merge
+  #  envs:
+  #    - composer.env
 secretGenerator:
   # Sign-in: the session cookie key and the optional Google OAuth client (auth-secret.env).
   # Required: without it each backend replica signs cookies with its own random key.
   - name: sight-reading-auth
     envs:
       - auth-secret.env
+  # Composer: the AI provider's API key (llm-secret.env). Without it the composer can't write pieces.
+  - name: composer-llm
+    envs:
+      - llm-secret.env
   # Temporal Cloud with an API key: uncomment and fill in temporal-secret.env.
   #- name: temporal-credentials
   #  envs:

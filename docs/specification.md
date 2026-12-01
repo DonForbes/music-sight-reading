@@ -217,3 +217,53 @@ When the limit is reached the API answers 429 with a `Retry-After` header. This 
 | `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | See [Rate limiting](#rate-limiting). |
 
 The lockout rule (10 failures, 10 minutes) and the password length (5 to 128 characters) are fixed in the code.
+
+# Composer service
+
+The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), on its own task queue (`music-composer`), so it can be deployed and scaled apart from the backend. For now it is started from its command-line tool. Connecting it to the user workflow and the UI is planned and will be specified here.
+
+## Piece workflow
+
+Each piece is one workflow, `PieceWorkflow`, with the ID `piece-<name>`.
+
+| Input | Meaning |
+|---|---|
+| `grade` | ABRSM piano grade, 1 to 8: the same grades the trainer uses. |
+| `name` | Three lower-case letters or digits that identify the piece. Starting a second piece with a name that is still running is refused. |
+| `keep_days` | How long the piece stays available. Default 7 days. |
+
+The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It then keeps the piece for `keep_days` and completes. If the piece can't be composed, the workflow fails straight away.
+
+The query `get_piece` returns the name, grade, creation and expiry dates, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, the model used, the reason for a failure, and the MusicXML once the piece is ready. Temporal answers the query after the workflow has closed too, for as long as the namespace keeps its history.
+
+## Composing with an AI agent
+
+The piece is written by an agent built with [Pydantic AI](https://ai.pydantic.dev/), made durable with Pydantic AI's Temporal integration (`TemporalDurability`):
+
+- The agent loop runs inside the workflow, and each request to the model runs as a Temporal activity. If the worker restarts mid-piece, the workflow resumes from the last completed model request rather than starting again.
+- The agent has explicit instructions: the musical rules (original music, a complete phrase ending in the home key, playable for the grade), the limits of the grade and every grade below it, and how the MusicXML must be laid out.
+- Every reply is checked before it is accepted. It must be one well-formed MusicXML piano part on two staves, with the right number of bars for the grade, the requested key and time signature, and every voice on each staff filling every bar exactly. A failing reply goes back to the model with the list of problems, up to 4 times. If a run still has no valid score, the workflow starts a fresh run, up to 3 runs in all.
+- A failed model request is retried up to 5 times with backoff. Errors that another attempt can't fix (a rejected or missing API key, an unknown model, an exhausted quota) fail the piece at once.
+
+The grade limits paraphrase the usual progression of ABRSM sight-reading tests. They are not ABRSM's text, so check them against the current syllabus.
+
+| Grade | Bars | Time signatures |
+|---|---|---|
+| 1 | 4 | 2/4, 3/4, 4/4 |
+| 2 | 4 to 6 | 2/4, 3/4, 4/4 |
+| 3 | 6 to 8 | adds 3/8, 6/8 |
+| 4 | 8 | as grade 3 |
+| 5 | 8 | adds 9/8, 2/2 |
+| 6 | 8 | adds 12/8, 5/4 |
+| 7, 8 | 8 | adds 5/8, 7/8 |
+
+The keys are those of [the table of scales](#table-of-scales-used-for-each-grade): each grade can use its own keys and those of the grades below it.
+
+## Composer configuration
+
+| Setting | Purpose |
+|---|---|
+| `COMPOSER_MODEL` | Pydantic AI model id, `<provider>:<model>`. Default `anthropic:claude-opus-5-5`; `openai:<model>` also works. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for the model's provider. Set it in `.env` locally, or in the `composer-llm` Secret on Kubernetes. Never commit it. |
+| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`). |
+| `TEMPORAL_*` | The Temporal connection, shared with the backend. |

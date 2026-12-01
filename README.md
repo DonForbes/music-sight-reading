@@ -11,6 +11,7 @@ See [docs/specification.md](docs/specification.md) for the requirements and [doc
 | Path           | What it is                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `backend/`     | Python 3.13 service: the Temporal worker and a FastAPI REST API in one process. All Temporal calls happen here.                                                           |
+| `composer/`    | Python 3.13 Temporal worker that writes short piano sight-reading pieces as MusicXML with a [Pydantic AI](https://ai.pydantic.dev/) agent. See [Composer](#composer). |
 | `ui/`          | React + TypeScript (Vite) single-page app, served by unprivileged nginx. Notation is drawn with [VexFlow](https://www.vexflow.com/). nginx proxies `/api` to the backend. |
 | `compose.yaml` | Local stack: backend and UI, plus an optional Temporal dev server (data persisted to a volume).                                                                           |
 | `temporal.toml` | Temporal connection and auth profiles for the backend (SDK environment configuration).                                                                                 |
@@ -93,12 +94,13 @@ pnpm dev
 
 ```bash
 cd backend && uv run pytest     # note picking, summaries and workflow tests (time-skipping Temporal test server, replay check)
+cd composer && uv run pytest    # MusicXML checks, the agent, and the durable piece workflow against a scripted model
 cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-detection tests (vitest)
 ```
 
 ## Deploy to Kubernetes
 
-1. Images are built by GitHub Actions (`.github/workflows/images.yaml`) on every push to `main` and pushed to GHCR as `ghcr.io/donforbes/music-sight-reading/sight-reading-{backend,ui}`, tagged `latest` and `sha-<short commit>`. A `v1.2.3` git tag also publishes `1.2.3`. `k8s/base/kustomization.yaml` deploys `latest`; pin a build with:
+1. Images are built by GitHub Actions (`.github/workflows/images.yaml`) on every push to `main` and pushed to GHCR as `ghcr.io/donforbes/music-sight-reading/sight-reading-{backend,composer,ui}`, tagged `latest` and `sha-<short commit>`. A `v1.2.3` git tag also publishes `1.2.3`. `k8s/base/kustomization.yaml` deploys `latest`; pin a build with:
    ```bash
    cd k8s/base
    kustomize edit set image sight-reading-backend=ghcr.io/donforbes/music-sight-reading/sight-reading-backend:sha-abc1234
@@ -135,6 +137,8 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
    - To offer Google sign-in, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` there, and optionally `GOOGLE_ALLOWED_EMAILS`.
    - The public URL (`PUBLIC_BASE_URL`), the HTTPS-only cookie and the rate limit are in `k8s/base/backend-config.env`. Override them in `temporal.env`.
 
+   **Composer.** Put the API key for the composer's model provider in `k8s/local/llm-secret.env` (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). It becomes the `composer-llm` Secret. The model is `COMPOSER_MODEL` in `k8s/base/composer-config.env`; to change it, uncomment the `composer-config` merge in `k8s/local/kustomization.yaml` and set it in `k8s/local/composer.env`. An overlay created before the composer existed needs the `composer-llm` `secretGenerator` entry from `k8s/local/kustomization.yaml.example` added by hand.
+
    Check what will be deployed with `kubectl kustomize k8s/local`. Before committing, `git status` should show nothing under `k8s/local/` except `*.example` files.
 4. Change the Ingress hosts in `k8s/base/ingress.yaml` and `PUBLIC_BASE_URL` in `k8s/base/backend-config.env` (default `sight-reading.donaldforbes.com`, with a Let's Encrypt certificate from the `letsencrypt-http01` Issuer in `k8s/base/issuer.yaml`), then apply:
    ```bash
@@ -143,6 +147,27 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
    The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `temporal-credentials-*`, `temporal-tls-*` and `sight-reading-auth-*` objects when you like.
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
+
+## Composer
+
+`composer/` is a separate Temporal worker, on its own task queue (`music-composer`), that writes original piano sight-reading pieces for a grade. For now it is used from its command-line tool. Linking it to the user workflow and the UI comes later. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
+
+- **One workflow per piece.** `PieceWorkflow` has the ID `piece-<name>`. The name is three lower-case letters or digits that identify the piece. Its input is the grade (1–8, the ABRSM piano grades the app uses), the name and `keep_days` (default 7). It records when it was created, composes the piece, then keeps it for `keep_days` and completes.
+- **Query `get_piece`.** It returns the name, grade, creation and expiry times, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, and the MusicXML once the piece is ready. Temporal can still answer the query after the workflow has finished, for as long as the namespace keeps its history.
+- **A durable agent.** The piece is written by a [Pydantic AI](https://ai.pydantic.dev/) agent with Pydantic AI's Temporal integration (`TemporalDurability`). The agent loop runs inside the workflow, and each model request runs as its own Temporal activity (streamed, with heartbeats), so a worker restart resumes from the last finished request. The client connects with `PydanticAIPlugin`, which supplies the payload converter and sandbox settings and registers the agent's activities on the worker.
+- **Checked output.** The workflow picks a key and time signature allowed at the grade. Each reply is checked (`composer/composer/musicxml.py`): it must be one piano part on two staves, with the right number of bars, the requested key and time signature, and every voice filling every bar. A failing score goes back to the model with the list of problems, up to four times. If a run still has no valid score, the workflow starts a fresh run, up to three runs. Failed model requests are retried up to five times, except errors that retrying can't fix, such as a missing or rejected API key: these fail the piece straight away.
+- **Grade limits.** `composer/composer/grades.py` paraphrases the usual progression of ABRSM sight-reading tests. It is not ABRSM's text, so check it against the current syllabus. Pieces are 4 bars at grade 1, up to 6 at grade 2, 6 to 8 at grade 3 and 8 from grade 4.
+
+**Model and API key.** `COMPOSER_MODEL` is a Pydantic AI model id, `<provider>:<model>`. The default is `anthropic:claude-opus-5-5`; `openai:<model>` also works. The provider reads its key from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. Locally, set them in `.env` (git-ignored; see `.env.example`). A variable already set in the shell that runs `docker compose` takes precedence over `.env`. On Kubernetes, the key comes from the `composer-llm` Secret (see [Deploy to Kubernetes](#deploy-to-kubernetes)). Never commit a key.
+
+**Try it** with the stack running (`make up`):
+
+```bash
+docker compose exec composer python -m composer.cli start --grade 5 --wait > piece.musicxml
+docker compose exec composer python -m composer.cli get <name>   # details on stderr, MusicXML on stdout
+```
+
+Or from the host, against the local dev server: `cd composer && uv run composer start --grade 3 --wait -o piece.musicxml`.
 
 ## REST API
 

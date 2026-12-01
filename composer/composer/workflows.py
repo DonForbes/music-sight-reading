@@ -1,0 +1,96 @@
+"""PieceWorkflow: composes one sight-reading piece and keeps it available for a number of days."""
+
+from datetime import datetime, timedelta
+from typing import ClassVar
+
+from temporalio import workflow
+from temporalio.exceptions import ApplicationError
+
+with workflow.unsafe.imports_passed_through():
+    from pydantic_ai import Agent
+    from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    from .agent import composer_agent, grade_brief
+    from .grades import GRADE_SPECS, keys_for
+    from .models import ComposedPiece, ComposeRequest, PieceRequest, PieceResult, PieceStatus
+    from .musicxml import validate_musicxml
+
+# Fresh agent runs when the model can't produce a valid score within one run's output retries.
+MAX_COMPOSE_RUNS = 3
+
+
+@workflow.defn
+class PieceWorkflow(PydanticAIWorkflow):
+    """Workflow ID piece-<name>. Query get_piece for the MusicXML; it completes after keep_days,
+    or fails straight away if the piece can't be composed.
+
+    The agent runs inside the workflow: Pydantic AI's TemporalDurability turns each model request
+    into an activity, so a worker restart resumes the conversation instead of starting it again.
+    """
+
+    agent: ClassVar[Agent[ComposeRequest, str]] = composer_agent
+    __pydantic_ai_agents__ = [composer_agent]
+
+    @workflow.init
+    def __init__(self, request: PieceRequest) -> None:
+        self._request = request
+        self._created_at = workflow.now()
+        self._piece: ComposedPiece | None = None
+        self._error: str | None = None
+
+    @workflow.run
+    async def run(self, request: PieceRequest) -> None:
+        rng = workflow.random()
+        key = rng.choice(keys_for(request.grade))
+        compose = ComposeRequest(
+            grade=request.grade,
+            name=request.name,
+            key_name=key.name,
+            key_fifths=key.fifths,
+            key_mode=key.mode,
+            time_signature=rng.choice(GRADE_SPECS[request.grade].time_signatures),
+        )
+        try:
+            self._piece = await self._compose(compose)
+        except Exception as err:
+            # The workflow fails; get_piece still answers on the closed workflow, with the reason.
+            self._error = f"{type(err).__name__}: {err.cause if getattr(err, 'cause', None) else err}"
+            raise
+        await workflow.sleep(self._expires_at() - workflow.now())
+
+    async def _compose(self, request: ComposeRequest) -> ComposedPiece:
+        for run in range(1, MAX_COMPOSE_RUNS + 1):
+            try:
+                result = await self.agent.run(grade_brief(request), deps=request)
+            except UnexpectedModelBehavior as err:
+                workflow.logger.warning("Run %d for piece %s gave no valid score: %s", run, request.name, err)
+                continue
+            # The output validator has already checked the score; this reads its details back out.
+            return ComposedPiece(
+                info=validate_musicxml(result.output, request.grade),
+                musicxml=result.output,
+                model=result.response.model_name or "unknown",
+            )
+        raise ApplicationError(
+            f"The model gave no valid score in {MAX_COMPOSE_RUNS} runs", type="NoValidScore", non_retryable=True
+        )
+
+    @workflow.query
+    def get_piece(self) -> PieceResult:
+        piece = self._piece
+        status = PieceStatus.READY if piece else PieceStatus.FAILED if self._error else PieceStatus.COMPOSING
+        return PieceResult(
+            name=self._request.name,
+            grade=self._request.grade,
+            created_at=self._created_at,
+            expires_at=self._expires_at(),
+            status=status,
+            info=piece.info if piece else None,
+            musicxml=piece.musicxml if piece else None,
+            model=piece.model if piece else None,
+            error=self._error,
+        )
+
+    def _expires_at(self) -> datetime:
+        return self._created_at + timedelta(days=self._request.keep_days)

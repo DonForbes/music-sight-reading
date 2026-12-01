@@ -12,6 +12,7 @@ labels:
 resources:
   - namespace.yaml
   - backend.yaml
+  - composer.yaml
   - ui.yaml
   - ingress.yaml
   - issuer.yaml
@@ -20,9 +21,15 @@ configMapGenerator:
   - name: backend-config
     envs:
       - backend-config.env
+  - name: composer-config
+    envs:
+      - composer-config.env
 images:
   - name: sight-reading-backend
     newName: ghcr.io/donforbes/music-sight-reading/sight-reading-backend
+    newTag: latest
+  - name: sight-reading-composer
+    newName: ghcr.io/donforbes/music-sight-reading/sight-reading-composer
     newTag: latest
   - name: sight-reading-ui
     newName: ghcr.io/donforbes/music-sight-reading/sight-reading-ui

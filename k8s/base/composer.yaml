@@ -1,0 +1,69 @@
+# Composer: Temporal worker that writes sight-reading pieces with an AI model (PieceWorkflow).
+# It serves no ports. Temporal settings come from backend-config (shared with the backend), the
+# model from composer-config, and the provider API key from the composer-llm Secret, created by the
+# git-ignored k8s/local overlay (see the README).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sight-reading-composer
+  labels:
+    app.kubernetes.io/name: sight-reading-composer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sight-reading-composer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sight-reading-composer
+    spec:
+      # Lets a composing activity finish its current model call before the pod goes.
+      terminationGracePeriodSeconds: 60
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: composer
+          image: sight-reading-composer
+          envFrom:
+            - configMapRef:
+                name: backend-config
+            - configMapRef:
+                name: composer-config
+            - secretRef:
+                name: temporal-credentials
+                optional: true
+            # ANTHROPIC_API_KEY and/or OPENAI_API_KEY. Optional so the worker starts without it;
+            # pieces then fail with a configuration error instead of retrying.
+            - secretRef:
+                name: composer-llm
+                optional: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: temporal-tls
+              mountPath: /etc/temporal/tls
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: temporal-tls
+          secret:
+            secretName: temporal-tls
+            optional: true
+            defaultMode: 0400

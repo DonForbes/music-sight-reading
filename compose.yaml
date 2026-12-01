@@ -1,4 +1,5 @@
-# Local stack: backend (worker & REST API) + UI, plus an optional Temporal dev server.
+# Local stack: backend (worker & REST API), composer (AI piece worker) + UI, plus an optional
+# Temporal dev server.
 #   docker compose --profile local-temporal up   # also start the Temporal dev server
 #   TEMPORAL_PROFILE=cloud docker compose up      # use an existing Temporal service instead
 # The backend's Temporal connection and credentials come from temporal.toml (see that file).
@@ -68,6 +69,29 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+
+  # Worker that composes sight-reading pieces with an AI model (PieceWorkflow). It needs the API
+  # key for COMPOSER_MODEL's provider in .env; without one it starts, but pieces fail to compose.
+  composer:
+    build: ./composer
+    image: sight-reading-composer:0.1.0
+    restart: on-failure
+    environment:
+      TEMPORAL_CONFIG_FILE: /run/config/temporal.toml
+      TEMPORAL_PROFILE: ${TEMPORAL_PROFILE:-local}
+      TEMPORAL_ADDRESS:
+      TEMPORAL_NAMESPACE:
+      TEMPORAL_API_KEY:
+      COMPOSER_TASK_QUEUE: music-composer
+      COMPOSER_MODEL:
+      ANTHROPIC_API_KEY:
+      OPENAI_API_KEY:
+    volumes:
+      - ${TEMPORAL_CONFIG:-./temporal.toml}:/run/config/temporal.toml:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
+        required: false # only waited for when the local-temporal profile is enabled
 
   ui:
     build: ./ui

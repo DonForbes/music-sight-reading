@@ -1,4 +1,4 @@
-# Build the backend and UI images and push them to GitHub Container Registry.
+# Build the backend, composer and UI images and push them to GitHub Container Registry.
 #   push to main  -> :latest and :sha-<short>   (what k8s/base/kustomization.yaml deploys)
 #   tag v1.2.3    -> :1.2.3 and :1.2
 #   pull request  -> build only, nothing is pushed
@@ -29,6 +29,8 @@ jobs:
         include:
           - image: sight-reading-backend
             context: backend
+          - image: sight-reading-composer
+            context: composer
           - image: sight-reading-ui
             context: ui
     steps:
