@@ -756,8 +756,8 @@ dialog.settings::backdrop {
   font-weight: 600;
 }
 
-/* While a piece is composed: a status line along the bottom of the screen. Phrases cross it one
-   at a time (see StatusTicker), each placed at the left and moved by its own animation. */
+/* While a piece is composed: a status line along the bottom of the screen. Phrases cross it a
+   couple at a time (see StatusTicker), each placed at the left and moved by its own animation. */
 .composing {
   padding-bottom: 4rem;
 }
@@ -910,29 +910,23 @@ dialog.settings::backdrop {
   }
 }
 
-/* The whole score is fitted into the space below the bar, by width or by height, whichever is
-   tighter: in landscape the height usually is, and nothing needs scrolling. */
-/* Narrow at the sides: with the engraver's own 16px margin (SIDE_MARGIN_PX), each side of the music
-   is about 21px, half a centimetre. */
+/* The score is drawn at its own size (see engrave.ts: a staff of about 7 mm) and as wide as this
+   box; when that is taller than the screen it scrolls rather than shrinking. Narrow at the sides:
+   with the engraver's own margin each side of the music stays well inside 1 cm. */
 .score {
   flex: 1;
   min-height: 0;
-  display: flex;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0.5rem calc(0.25rem + env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom))
     calc(0.25rem + env(safe-area-inset-left));
   padding: 0.25rem 0;
 }
 
-.score > * {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
 .score-svg svg {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
 }
 
 /* After the 30 seconds: one bright flash over the whole screen, then the music again. */

@@ -1,7 +1,8 @@
 import createVerovioModule from 'verovio/wasm'
 import { VerovioToolkit } from 'verovio/esm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { engrave, SIDE_MARGIN_PX } from './engrave'
+import { type Box, engraveForScreen, SIDE_MARGIN_PX } from './engrave'
+import { MAX_BARS_PER_LINE } from './lineBreaks'
 
 let engraver: VerovioToolkit
 
@@ -34,13 +35,9 @@ function piece(bars: number, dense: boolean): string {
   )
 }
 
-/** The number of bars on each line of an engraved score. */
-function barsPerLine(svg: string): number[] {
-  return svg
-    .split(/<g[^>]*class="system"[^>]*>/)
-    .slice(1)
-    .map((line) => (line.match(/class="measure"/g) ?? []).length)
-}
+const PHONE_UPRIGHT: Box = { width: 370, height: 640 }
+const PHONE_SIDEWAYS: Box = { width: 820, height: 300 }
+const DESKTOP: Box = { width: 1200, height: 760 }
 
 /** The page's size in Verovio's units (the outer viewBox). */
 function pageSize(svg: string): { width: number; height: number } {
@@ -68,6 +65,14 @@ function lineSpans(svg: string): { start: number; end: number }[] {
     })
 }
 
+/** The number of bars on each drawn line. */
+function barsPerLine(svg: string): number[] {
+  return svg
+    .split(/<g[^>]*class="system"[^>]*>/)
+    .slice(1)
+    .map((line) => (line.match(/class="measure"/g) ?? []).length)
+}
+
 /** The leftmost x of anything drawn, in page units: below zero would be cut off. */
 function leftmost(svg: string): number {
   const music = svg.slice(svg.indexOf('class="page-margin"'))
@@ -75,75 +80,73 @@ function leftmost(svg: string): number {
   return marginShift(svg) + Math.min(...xs)
 }
 
-/** Where the staff lines end, against the inner drawing's width: nothing may run off the page. */
-function fitsThePage(svg: string): boolean {
-  const width = Number(/<svg class="definition-scale"[^>]*viewBox="0 0 ([\d.]+) /.exec(svg)?.[1])
-  const ends = [...svg.matchAll(/<path d="M(\d+) (\d+) L(\d+) \2"/g)].map((m) => Number(m[3]))
-  return ends.length > 0 && Math.max(...ends) <= width
+/** The drawn staff height in millimetres when the page is shown at the box's width. */
+function staffMmOnScreen(svg: string, box: Box): number {
+  const staff = /<g[^>]*class="staff"[^>]*>([\s\S]*?)<\/g>/.exec(svg)?.[1] ?? ''
+  const ys = [...staff.matchAll(/<path d="M\d+ (\d+) L\d+ \1"/g)].map((m) => Number(m[1]) / 10)
+  const pxPerUnit = box.width / pageSize(svg).width
+  return ((Math.max(...ys) - Math.min(...ys)) * pxPerUnit * 25.4) / 96
 }
 
-describe('engrave', () => {
+describe('engraveForScreen', () => {
   it.each([
-    [4, false, [4]],
-    [4, true, [4]],
-    [6, false, [3, 3]],
-    [8, false, [4, 4]],
-    [8, true, [4, 4]],
-  ])('%i bars (dense: %s) go on lines of %j', (bars, dense, expected) => {
-    const svg = engrave(engraver, piece(bars, dense))
-    expect(barsPerLine(svg)).toEqual(expected)
-    expect(fitsThePage(svg)).toBe(true)
+    ['a phone held upright', PHONE_UPRIGHT],
+    ['a phone held sideways', PHONE_SIDEWAYS],
+    ['a desktop window', DESKTOP],
+  ])('keeps the staff a readable size on %s', (_, box) => {
+    for (const dense of [false, true]) {
+      const engraved = engraveForScreen(engraver, piece(8, dense), box)
+      const drawn = staffMmOnScreen(engraved.svg, box)
+      expect(drawn).toBeCloseTo(engraved.staffMm, 1)
+      expect(engraved.staffMm).toBeGreaterThanOrEqual(6)
+      expect(engraved.staffMm).toBeLessThanOrEqual(9)
+    }
   })
 
-  it('stretches every line to the full width, the last one too', () => {
-    for (const bars of [4, 7]) {
-      const svg = engrave(engraver, piece(bars, false))
+  it('puts plain bars four to a line on a large screen, at a larger staff', () => {
+    const engraved = engraveForScreen(engraver, piece(8, false), DESKTOP)
+    expect(barsPerLine(engraved.svg)).toEqual([4, 4])
+    expect(engraved.staffMm).toBeGreaterThan(7)
+  })
+
+  it('takes fewer bars a line on a phone held upright, and fewer still when they are busy', () => {
+    const plain = engraveForScreen(engraver, piece(8, false), PHONE_UPRIGHT)
+    const dense = engraveForScreen(engraver, piece(8, true), PHONE_UPRIGHT)
+    expect(Math.max(...plain.lines)).toBeLessThan(MAX_BARS_PER_LINE)
+    expect(Math.max(...dense.lines)).toBeLessThanOrEqual(Math.max(...plain.lines))
+    expect(barsPerLine(plain.svg)).toEqual(plain.lines)
+    // Shared evenly: no line has more than one bar more than another.
+    expect(Math.max(...plain.lines) - Math.min(...plain.lines)).toBeLessThanOrEqual(1)
+  })
+
+  it('fits the height when it can, and otherwise scrolls rather than going below 6 mm', () => {
+    const sideways = engraveForScreen(engraver, piece(8, false), PHONE_SIDEWAYS)
+    if (sideways.heightPx > PHONE_SIDEWAYS.height) expect(sideways.staffMm).toBeGreaterThanOrEqual(6)
+    const fourBars = engraveForScreen(engraver, piece(4, false), PHONE_SIDEWAYS)
+    expect(fourBars.heightPx).toBeLessThanOrEqual(PHONE_SIDEWAYS.height)
+  })
+
+  it('stretches every line to the full width, with side margins under 1 cm', () => {
+    for (const box of [PHONE_UPRIGHT, PHONE_SIDEWAYS, DESKTOP]) {
+      const { svg } = engraveForScreen(engraver, piece(7, false), box)
       const { width } = pageSize(svg)
+      const toPixels = box.width / width
+      const oneCm = 96 / 2.54
       for (const { start, end } of lineSpans(svg)) {
-        expect(start).toBeLessThan(width * 0.1) // the line starts near the left
-        expect(end).toBeGreaterThan(width * 0.95) // and runs to the right margin
+        // At least SIDE_MARGIN_PX, more only where the brace needs it; the two sides match.
+        const left = start * toPixels
+        const right = (width - end) * toPixels
+        expect(left).toBeGreaterThanOrEqual(SIDE_MARGIN_PX - 0.5)
+        expect(left + 5).toBeLessThan(oneCm) // with the score's 4px spacing and 1px border
+        expect(right).toBeCloseTo(left, 0)
       }
+      expect(leftmost(svg)).toBeGreaterThanOrEqual(0) // the brace isn't cut off
     }
   })
 
-  it('keeps the side margins to SIDE_MARGIN_PX at the size it is shown at', () => {
-    const box = { width: 390, height: 700 } // a phone held upright
-    const svg = engrave(engraver, piece(8, false), box)
-    const { width } = pageSize(svg)
-    const toPixels = box.width / width
-    for (const { start, end } of lineSpans(svg)) {
-      // The lines start and end SIDE_MARGIN_PX from the sides: no room is kept for a part name.
-      expect(start * toPixels).toBeCloseTo(SIDE_MARGIN_PX, 0)
-      expect((width - end) * toPixels).toBeCloseTo(SIDE_MARGIN_PX, 0)
-    }
-    expect(leftmost(svg)).toBeGreaterThanOrEqual(0) // the brace isn't cut off
-  })
-
-  it('keeps the brace inside the page on a wide screen', () => {
-    const svg = engrave(engraver, piece(4, false), { width: 1600, height: 900 })
-    expect(leftmost(svg)).toBeGreaterThanOrEqual(0)
-  })
-
-  it('widens the page to fill a landscape screen instead of leaving gaps at the sides', () => {
-    for (const bars of [4, 8]) {
-      const box = { width: 844, height: 300 } // a phone held sideways, below the title bar
-      const svg = engrave(engraver, piece(bars, false), box)
-      const { width, height } = pageSize(svg)
-      // At least as wide, for its height, as the screen: fitted to the width, so the lines span it.
-      expect(width / height).toBeGreaterThanOrEqual((box.width / box.height) * 0.98)
-      expect(barsPerLine(svg)).toEqual(bars > 4 ? [4, 4] : [4])
-      expect(fitsThePage(svg)).toBe(true)
-    }
-  })
-
-  it('leaves the title off the score', () => {
-    // The title bar shows it; the score's work-title is "Test".
-    expect(engrave(engraver, piece(4, false))).not.toMatch(/>\s*Test\s*</)
-  })
-
-  it('draws dense music on a wider page rather than squashing it', () => {
-    const width = (svg: string) => Number(/viewBox="0 0 ([\d.]+) /.exec(svg)?.[1])
-    expect(width(engrave(engraver, piece(8, false)))).toBe(2100)
-    expect(width(engrave(engraver, piece(8, true)))).toBeGreaterThan(2100)
+  it('leaves the title and the part name off the score', () => {
+    const { svg } = engraveForScreen(engraver, piece(4, false), DESKTOP)
+    expect(svg).not.toMatch(/>\s*Test\s*</)
+    expect(svg).not.toMatch(/>\s*Piano\s*</)
   })
 })

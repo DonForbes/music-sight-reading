@@ -26,17 +26,17 @@ const phraseText = (index: number) => `${PHRASES[index % PHRASES.length]}…`
 
 interface ScrollingPhraseProps {
   index: number
-  onLeaving: () => void
+  onNext: () => void
   onGone: () => void
 }
 
-/** One phrase crossing the ticker from right to left; it calls onLeaving as it starts to scroll off. */
-function ScrollingPhrase({ index, onLeaving, onGone }: ScrollingPhraseProps) {
+/** One phrase crossing the ticker from right to left; it calls onNext when the next phrase should start. */
+function ScrollingPhrase({ index, onNext, onGone }: ScrollingPhraseProps) {
   const ref = useRef<HTMLSpanElement>(null)
   // The latest callbacks, so the animation below runs once per phrase: restarting it would make it jump.
-  const callbacks = useRef({ onLeaving, onGone })
+  const callbacks = useRef({ onNext, onGone })
   useLayoutEffect(() => {
-    callbacks.current = { onLeaving, onGone }
+    callbacks.current = { onNext, onGone }
   })
 
   useLayoutEffect(() => {
@@ -51,13 +51,13 @@ function ScrollingPhrase({ index, onLeaving, onGone }: ScrollingPhraseProps) {
       easing: 'linear',
       fill: 'both',
     })
-    const leaving = setTimeout(() => callbacks.current.onLeaving(), nextAfterMs)
+    const next = setTimeout(() => callbacks.current.onNext(), nextAfterMs)
     animation.finished.then(
       () => callbacks.current.onGone(),
       () => undefined, // Cancelled: the ticker has gone.
     )
     return () => {
-      clearTimeout(leaving)
+      clearTimeout(next)
       animation.cancel()
     }
   }, [])
@@ -82,8 +82,8 @@ function useReducedMotion(): boolean {
 }
 
 /**
- * A status line along the bottom of the screen while a piece is composed. Phrases cross it one at a
- * time; the next starts as the last begins to scroll off, so two at most are ever on screen.
+ * A status line along the bottom of the screen while a piece is composed. Phrases cross it from right
+ * to left; the next starts as the last reaches the middle, so a couple are usually on screen at once.
  */
 export function StatusTicker() {
   const reducedMotion = useReducedMotion()
@@ -106,7 +106,7 @@ export function StatusTicker() {
           <ScrollingPhrase
             key={index}
             index={index}
-            onLeaving={() => setOnScreen((shown) => [...shown, index + 1])}
+            onNext={() => setOnScreen((shown) => [...shown, index + 1])}
             onGone={() => setOnScreen((shown) => shown.filter((i) => i !== index))}
           />
         ))

@@ -239,7 +239,8 @@ The screen offers:
 
 - The piece is shown in landscape. The app goes full screen and locks the screen to landscape where the browser allows it (Android, when the piece opens straight after a tap). Elsewhere, including on iPhones, a phone held upright shows a hint to turn it sideways.
 - The whole score is fitted into the screen below the title bar, so nothing needs scrolling.
-- A piece of up to 4 bars is shown on one line. A longer piece is shown on two lines with the bars shared evenly: 8 bars as 4 + 4, 6 as 3 + 3, 5 as 3 + 2.
+- The music is sized for reading, not scaled to fit: the staff is about 7 mm tall on screen, the usual size for performers. On a larger screen it grows, up to 9 mm, if the piece still needs no more lines and fits the screen. On a small screen it shrinks to 6.5 or 6 mm if that makes it fit; otherwise the score scrolls, rather than going below 6 mm.
+- The piece goes on as few lines as its bars fit at that size: at most 4 bars a line, shared evenly (8 bars as 4 + 4, or 3 + 3 + 2 on a narrower screen), with busier bars given more room. Every line is stretched to the full width.
 - The screen stays on until the user taps **Finished**.
 - The user has 30 seconds to look through the piece; a countdown shows the time left. Then the screen flashes once, and the music stays up until **Finished**.
 - **Finished** returns to the piece list.
