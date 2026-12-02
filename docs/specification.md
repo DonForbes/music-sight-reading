@@ -220,7 +220,7 @@ The lockout rule (10 failures, 10 minutes) and the password length (5 to 128 cha
 
 # Sight reading
 
-The home screen has a second game, **Play: Sight Reading**, next to **Play: Name the note**. It shows a short piano piece at the user's grade (the grade in their settings) for them to play.
+The home screen has a second game, **Sight Reading**, next to **Name the note**. It shows a short piano piece at the user's grade (the grade in their settings) for them to play.
 
 ## Choosing a piece
 

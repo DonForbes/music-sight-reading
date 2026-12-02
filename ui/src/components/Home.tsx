@@ -70,10 +70,10 @@ export function Home({ returningUser, hasHistory, onPlay, onSightReading, onHist
         </>
       )}
       <button type="button" className="primary big" onClick={onPlay}>
-        Play: Name the note
+        Name the note
       </button>
       <button type="button" className="primary big" onClick={onSightReading}>
-        Play: Sight Reading
+        Sight Reading
       </button>
       {hasHistory && (
         <button type="button" className="secondary big" onClick={onHistory}>

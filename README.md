@@ -190,7 +190,7 @@ The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and
 
 ## Sight reading
 
-**Play: Sight Reading** on the home screen offers the user's last 10 pieces or a new one at their grade (`gradeLevel` in Settings).
+**Sight Reading** on the home screen offers the user's last 10 pieces or a new one at their grade (`gradeLevel` in Settings).
 
 - **Through Nexus only.** The backend never connects to the composer's namespace. Every request goes through the user's workflow: its `request_piece` update calls the composer's Nexus service (`ComposerService`, behind the `music-composer` endpoint).
 - **A new piece.**
