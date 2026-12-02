@@ -27,6 +27,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png}'],
+        // Verovio's engraver (about 8 MB) is only needed for sight reading, so it isn't part of
+        // every install: it is cached the first time a piece is shown instead.
+        globIgnores: ['**/verovio-module-*.js'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/verovio-module-[\w-]+\.js$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'verovio', expiration: { maxEntries: 2 } },
+          },
+        ],
         // Only the app shell is cached. API responses are per user and must always be fresh, and
         // /api navigations (Google sign-in and its callback) must reach the server, not index.html.
         navigateFallbackDenylist: [/^\/api\//],

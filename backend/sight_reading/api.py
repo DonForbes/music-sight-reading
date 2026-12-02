@@ -42,14 +42,18 @@ from .models import (
     LoginResult,
     PasswordAttempt,
     PasswordRegistration,
+    PieceRequest,
+    PieceView,
     Settings,
     StartTestRequest,
     SubmitAnswerRequest,
     SummaryResponse,
     TestResult,
     TestSession,
+    Tune,
     UserWorkflowInput,
 )
+from .composer_service import COMPOSER_NEXUS_ENDPOINT, PIECE_NAME_PATTERN
 from .ratelimit import RateLimiter
 from .summary import summary_view
 from .temporal import (
@@ -405,3 +409,42 @@ async def get_history(user: UserDep) -> HistoryResponse:
 @app.get("/api/me/summary")
 async def get_summary(user: UserDep) -> SummaryResponse:
     return summary_view(await user.query(UserWorkflow.get_summary), datetime.now(UTC))
+
+
+# ----- sight-reading pieces -----
+#
+# Pieces live in the composer's namespace. The API never reaches it: UserWorkflow's request_piece
+# update calls the composer through Nexus and passes the MusicXML back without keeping it.
+
+# The UI offers this many of the user's previous pieces.
+RECENT_TUNES = 10
+
+
+@app.get("/api/me/tunes")
+async def get_tunes(user: UserDep) -> list[Tune]:
+    """The user's most recent sight-reading pieces, newest first (no MusicXML)."""
+    return (await user.query(UserWorkflow.get_tunes))[:RECENT_TUNES]
+
+
+@app.post("/api/me/tunes/new")
+async def new_tune(user: UserDep) -> PieceView:
+    """A piece at the user's grade they haven't seen: from the shared cache, or newly composed.
+
+    A new piece comes back with status "composing"; the UI then polls /api/me/tunes/open with its
+    name and run ID until it is ready. While one is composing, this returns that same piece.
+    """
+    return await user.execute_update(UserWorkflow.request_piece, PieceRequest(endpoint=COMPOSER_NEXUS_ENDPOINT))
+
+
+class OpenTuneBody(ApiModel):
+    name: str = Field(pattern=PIECE_NAME_PATTERN)
+    run_id: str = Field(min_length=1, max_length=64)
+
+
+@app.post("/api/me/tunes/open")
+async def open_tune(body: OpenTuneBody, user: UserDep) -> PieceView:
+    """One of the user's pieces: its status, and its MusicXML once it is ready."""
+    return await user.execute_update(
+        UserWorkflow.request_piece,
+        PieceRequest(name=body.name, run_id=body.run_id, endpoint=COMPOSER_NEXUS_ENDPOINT),
+    )

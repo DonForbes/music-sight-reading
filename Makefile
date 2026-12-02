@@ -4,8 +4,11 @@
 
 # 1 = also run the Temporal dev server from compose.yaml (the local-temporal profile).
 LOCAL_TEMPORAL ?= 1
-# Dev server address used by `make dev-backend`.
+# Dev server address used by `make dev-backend`, `make dev-composer` and `make temporal-setup`.
 TEMPORAL_ADDRESS ?= localhost:7233
+# Temporal Cloud account ID (the suffix of your namespaces) and region for `make temporal-setup-cloud`.
+TEMPORAL_ACCOUNT ?=
+TEMPORAL_REGION ?=
 
 ifeq ($(LOCAL_TEMPORAL),1)
 COMPOSE := docker compose --profile local-temporal
@@ -15,7 +18,7 @@ endif
 
 .DEFAULT_GOAL := help
 .PHONY: help install build test check lint images up down logs ps \
-	dev-temporal dev-backend dev-ui k8s-init k8s-apply k8s-restart clean reset
+	temporal-setup temporal-setup-cloud dev-temporal dev-backend dev-composer dev-ui k8s-init k8s-apply k8s-restart clean reset
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -23,8 +26,9 @@ help: ## Show this help
 
 ## Host build
 
-install: ## Install backend (uv) and UI (pnpm) dependencies
+install: ## Install backend and composer (uv) and UI (pnpm) dependencies
 	cd backend && uv sync
+	cd composer && uv sync
 	cd ui && pnpm install --frozen-lockfile
 
 build: install ## Build the backend environment and the UI bundle (ui/dist)
@@ -33,15 +37,16 @@ build: install ## Build the backend environment and the UI bundle (ui/dist)
 lint: install ## Lint the UI
 	cd ui && pnpm lint
 
-test: install ## Run backend tests, then lint and type-check/build the UI
+test: install ## Run backend and composer tests, then lint and type-check/build the UI
 	cd backend && uv run pytest
+	cd composer && uv run pytest
 	cd ui && pnpm lint && pnpm build
 
 check: test ## Alias for test
 
 ## Docker Compose
 
-images: ## Rebuild the backend and UI images from source
+images: ## Rebuild the backend, composer and UI images from source
 	$(COMPOSE) build
 
 up: ## Rebuild from source and start the stack (waits until healthy)
@@ -56,14 +61,28 @@ logs: ## Follow the stack's logs
 ps: ## Show the stack's containers
 	$(COMPOSE) ps
 
+## Temporal namespaces and Nexus endpoint
+
+temporal-setup: ## Create the namespaces and Nexus endpoint on a dev server or self-hosted cluster, if missing
+	scripts/setup-temporal.sh dev --address $(TEMPORAL_ADDRESS)
+
+temporal-setup-cloud: ## Same on Temporal Cloud with tcld: make temporal-setup-cloud TEMPORAL_ACCOUNT=<id> [TEMPORAL_REGION=<region>]
+	scripts/setup-temporal.sh cloud --account $(TEMPORAL_ACCOUNT) $(if $(TEMPORAL_REGION),--region $(TEMPORAL_REGION))
+
 ## Hot-reload development (run each in its own terminal)
 
-dev-temporal: ## Start only the Temporal dev server in Docker
+dev-temporal: ## Start only the Temporal dev server in Docker, with its namespaces and Nexus endpoint
 	docker compose --profile local-temporal up -d --wait temporal
+	docker compose --profile local-temporal run --rm temporal-setup
 
 dev-backend: ## Run the API and worker with auto-reload on :8000
 	cd backend && uv sync && \
-		TEMPORAL_ADDRESS=$(TEMPORAL_ADDRESS) uv run uvicorn sight_reading.api:app --reload --port 8000
+		TEMPORAL_ADDRESS=$(TEMPORAL_ADDRESS) TEMPORAL_NAMESPACE=music-sight-reading \
+		uv run uvicorn sight_reading.api:app --reload --port 8000
+
+dev-composer: ## Run the composer worker on the host (needs the provider's API key in the environment)
+	cd composer && uv sync && \
+		TEMPORAL_ADDRESS=$(TEMPORAL_ADDRESS) TEMPORAL_NAMESPACE=music-composer uv run python -m composer.worker
 
 dev-ui: ## Run the Vite dev server on :5173 (proxies /api to :8000)
 	cd ui && pnpm install --frozen-lockfile && pnpm dev
@@ -86,16 +105,17 @@ k8s-init: ## Create the git-ignored k8s/local overlay from its examples (keeps e
 k8s-apply: ## Deploy to the current kubectl context with the k8s/local overlay
 	kubectl apply -k k8s/local
 
-k8s-restart: ## Rolling restart of the backend and UI so they pull the latest images
-	kubectl -n sight-reading rollout restart deployment/sight-reading-backend deployment/sight-reading-ui
+k8s-restart: ## Rolling restart of the backend, composer and UI so they pull the latest images
+	kubectl -n sight-reading rollout restart deployment/sight-reading-backend deployment/sight-reading-composer deployment/sight-reading-ui
 	kubectl -n sight-reading rollout status deployment/sight-reading-backend
+	kubectl -n sight-reading rollout status deployment/sight-reading-composer
 	kubectl -n sight-reading rollout status deployment/sight-reading-ui
 
 ## Cleanup
 
 clean: ## Remove build output and caches
-	rm -rf ui/dist ui/*.tsbuildinfo backend/.pytest_cache
-	find backend -path backend/.venv -prune -o -name __pycache__ -type d -exec rm -rf {} +
+	rm -rf ui/dist ui/*.tsbuildinfo backend/.pytest_cache composer/.pytest_cache
+	find backend composer -path '*/.venv' -prune -o -name __pycache__ -type d -exec rm -rf {} +
 
 reset: ## Stop the stack AND delete the Temporal volume (wipes all user data)
 	docker compose --profile local-temporal down -v

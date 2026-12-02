@@ -1,0 +1,72 @@
+# Composer: Temporal worker that writes sight-reading pieces with an AI model (PieceWorkflow) and
+# serves them to the backend through Nexus (ComposerService). It serves no ports. It runs in its own
+# namespace: its Temporal settings and model come from composer-config, a Temporal API key from
+# temporal-credentials (or composer-temporal-credentials when it needs a different one), and the
+# AI provider's key from composer-llm; the Secrets are created by the git-ignored k8s/local overlay.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sight-reading-composer
+  labels:
+    app.kubernetes.io/name: sight-reading-composer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sight-reading-composer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sight-reading-composer
+    spec:
+      # Lets a composing activity finish its current model call before the pod goes.
+      terminationGracePeriodSeconds: 60
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: composer
+          image: sight-reading-composer
+          envFrom:
+            - configMapRef:
+                name: composer-config
+            - secretRef:
+                name: temporal-credentials
+                optional: true
+            # Overrides TEMPORAL_API_KEY when the composer's namespace needs its own key.
+            - secretRef:
+                name: composer-temporal-credentials
+                optional: true
+            # ANTHROPIC_API_KEY and/or OPENAI_API_KEY. Optional so the worker starts without it;
+            # pieces then fail with a configuration error instead of retrying.
+            - secretRef:
+                name: composer-llm
+                optional: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: temporal-tls
+              mountPath: /etc/temporal/tls
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: temporal-tls
+          secret:
+            secretName: temporal-tls
+            optional: true
+            defaultMode: 0400

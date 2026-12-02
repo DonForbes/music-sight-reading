@@ -40,6 +40,10 @@ spec:
             - --ip=0.0.0.0
             - --ui-ip=0.0.0.0
             - --db-filename=/data/temporal.db
+            # The backend's and the composer's namespaces. The Nexus endpoint is created
+            # afterwards with scripts/setup-temporal.sh (see the README).
+            - --namespace=music-sight-reading
+            - --namespace=music-composer
           ports:
             - name: grpc
               containerPort: 7233

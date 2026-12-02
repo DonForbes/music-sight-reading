@@ -217,3 +217,114 @@ When the limit is reached the API answers 429 with a `Retry-After` header. This 
 | `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | See [Rate limiting](#rate-limiting). |
 
 The lockout rule (10 failures, 10 minutes) and the password length (5 to 128 characters) are fixed in the code.
+
+# Sight reading
+
+The home screen has a second game, **Play: Sight Reading**, next to **Play: Name the note**. It shows a short piano piece at the user's grade (the grade in their settings) for them to play.
+
+## Choosing a piece
+
+The screen offers:
+
+- **A new piece** at the user's grade.
+- **Up to 10 previous pieces**, newest first, each with its title, grade and the date it was shown. A previous piece can be opened again for as long as it exists. Pieces are kept for 7 days; an expired one says so.
+
+## A new piece
+
+1. If one of the user's pieces is still being composed, that piece is used again; a user never has two being composed at once.
+2. Otherwise the backend looks for a finished piece at the user's grade that they haven't been shown. Pieces are shared: any user's piece can be given to another user at the same grade. If there is one, it is added to the user's pieces and shown.
+3. Otherwise a new piece is composed for them (see [Composer service](#composer-service)). Composing takes a minute or two. Meanwhile a status line scrolls along the bottom of the screen with what the AI might be doing ("Choosing a key…", "Counting beats…"), and the piece opens as soon as it is ready. The user can go back to the home screen while they wait.
+
+## Playing a piece
+
+- The piece is shown in landscape. The app goes full screen and locks the screen to landscape where the browser allows it (Android, when the piece opens straight after a tap). Elsewhere, including on iPhones, a phone held upright shows a hint to turn it sideways.
+- The whole score is fitted into the screen below the title bar, so nothing needs scrolling.
+- The music is sized for reading, not scaled to fit: the staff is about 7 mm tall on screen, the usual size for performers. On a larger screen it grows, up to 9 mm, if the piece still needs no more lines and fits the screen. On a small screen it shrinks to 6.5 or 6 mm if that makes it fit; otherwise the score scrolls, rather than going below 6 mm.
+- The piece goes on as few lines as its bars fit at that size: at most 4 bars a line, shared evenly (8 bars as 4 + 4, or 3 + 3 + 2 on a narrower screen), with busier bars given more room. Every line is stretched to the full width.
+- The screen stays on until the user taps **Finished**.
+- The user has 30 seconds to look through the piece; a countdown shows the time left. Then the screen flashes once, and the music stays up until **Finished**.
+- **Finished** returns to the piece list.
+
+## How pieces are kept
+
+The backend and the composer are in separate Temporal namespaces: `music-sight-reading` for the users' workflows and `music-composer` for the pieces. The backend never connects to the composer's namespace. Every request for a piece is an update to the user's workflow, `request_piece`, which calls the composer's Nexus service through the `music-composer` endpoint:
+
+1. **Opening a piece the user already has** (from the list, or while waiting for one to be composed): `get_piece` returns its details and, once it is ready, its MusicXML.
+2. **A new piece:**
+   - if the user's latest piece is still being composed, it is returned again;
+   - otherwise `find_piece` looks for a ready piece at the user's grade that they haven't been shown, and `get_piece` fetches it;
+   - otherwise `start_piece` starts a new piece, and the client asks again every 5 seconds until it is ready.
+
+The user's workflow keeps only an index of the pieces each user has been shown, newest first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never keeps the MusicXML in its state; the score is fetched from the composer each time and passed straight back to the client. Temporal does record each Nexus result in the calling workflow's history, so a fetched score stays in that history until the next continue-as-new.
+
+Each piece is identified by its name and its workflow's run ID, because a name is reused once its piece expires. A piece that has expired is shown as expired in the list.
+
+Pieces are started on their own, not tied to the user's workflow, so each runs its full 7 days whatever happens to that user. The pieces form a cache that every user benefits from.
+
+# Composer service
+
+The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), in its own namespace and on its own task queue (both `music-composer`), so it can be deployed and scaled apart from the backend. Its command-line tool can also start and fetch pieces directly.
+
+## Nexus service
+
+Other namespaces use the composer only through its Nexus service, `ComposerService`, behind the Nexus endpoint `music-composer`. On Temporal Cloud the endpoint accepts calls only from `music-sight-reading`. All three operations answer at once:
+
+| Operation | Input | Result |
+|---|---|---|
+| `find_piece` | a grade, and the pieces to leave out (name and run ID) | a ready piece at that grade, or none |
+| `start_piece` | a grade and `keep_days` | the new piece's name, run ID, grade and creation time; it starts as `composing` |
+| `get_piece` | a piece's name and run ID, and whether to include the MusicXML | the piece's details (as the `get_piece` query below), or none once it has expired |
+
+`start_piece` starts the piece workflow on its own, so the piece is not cancelled with the caller. A Nexus request can arrive more than once; `start_piece` returns the piece it started the first time rather than starting another.
+
+`find_piece` lists the running piece workflows once. Each piece keeps its grade, creation time and status (`composing` or `ready`) in its memo, so the listing alone shows which pieces are ready at which grade.
+
+## Piece workflow
+
+Each piece is one workflow, `PieceWorkflow`, with the ID `piece-<name>`.
+
+| Input | Meaning |
+|---|---|
+| `grade` | ABRSM piano grade, 1 to 8: the same grades the trainer uses. |
+| `name` | Three lower-case letters or digits that identify the piece. Starting a second piece with a name that is still running is refused. |
+| `keep_days` | How long the piece stays available. Default 7 days. |
+
+The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It keeps its grade, creation date and status in its memo, and its title once the piece is ready. It then keeps the piece for `keep_days` and completes. If the piece can't be composed, the workflow fails straight away.
+
+The query `get_piece` returns the name, grade, creation and expiry dates, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, the model used, the reason for a failure, and the MusicXML once the piece is ready. Temporal answers the query after the workflow has closed too, for as long as the namespace keeps its history.
+
+## Composing with an AI agent
+
+The piece is written by an agent built with [Pydantic AI](https://ai.pydantic.dev/), made durable with Pydantic AI's Temporal integration (`TemporalDurability`):
+
+- The agent loop runs inside the workflow, and each request to the model runs as a Temporal activity. If the worker restarts mid-piece, the workflow resumes from the last completed model request rather than starting again.
+- The agent has explicit instructions: the musical rules (original music, a complete phrase ending in the home key, playable for the grade), the limits of the grade and every grade below it, and how the MusicXML must be laid out.
+- Each piece gets a theme, picked at random from a list of varied subjects and moods (`composer/composer/themes.py`), and its title and character come from it. Whoever starts the piece passes in the titles of the 30 most recent pieces, and the agent is told to choose a title that is none of them and doesn't reuse their main words. A title that matches one exactly is sent back to the model to change.
+- Every reply is checked before it is accepted. It must be one well-formed MusicXML piano part on two staves, with the right number of bars for the grade, the requested key and time signature, a title that isn't already taken, and every voice on each staff filling every bar exactly. A failing reply goes back to the model with the list of problems, up to 4 times. If a run still has no valid score, the workflow starts a fresh run, up to 3 runs in all.
+- A failed model request is retried up to 5 times with backoff. Errors that another attempt can't fix (a rejected or missing API key, an unknown model, an exhausted quota) fail the piece at once.
+
+The grade limits paraphrase the usual progression of ABRSM sight-reading tests. They are not ABRSM's text, so check them against the current syllabus.
+
+| Grade | Bars | Time signatures |
+|---|---|---|
+| 1 | 4 | 2/4, 3/4, 4/4 |
+| 2 | 4 to 6 | 2/4, 3/4, 4/4 |
+| 3 | 6 to 8 | adds 3/8, 6/8 |
+| 4 | 8 | as grade 3 |
+| 5 | 8 | adds 9/8, 2/2 |
+| 6 | 8 | adds 12/8, 5/4 |
+| 7, 8 | 8 | adds 5/8, 7/8 |
+
+The keys are those of [the table of scales](#table-of-scales-used-for-each-grade): each grade can use its own keys and those of the grades below it.
+
+## Composer configuration
+
+| Setting | Purpose |
+|---|---|
+| `COMPOSER_MODEL` | Pydantic AI model id, `<provider>:<model>`. Default `anthropic:claude-opus-5-5`; `openai:<model>` also works. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for the model's provider. Set it in `.env` locally, or in the `composer-llm` Secret on Kubernetes. Never commit it. |
+| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`); the Nexus endpoint targets it. |
+| `TEMPORAL_*` | The composer's own Temporal connection: namespace `music-composer` (`music-composer.<account>` on Temporal Cloud). In Docker Compose, `COMPOSER_TEMPORAL_PROFILE` and `COMPOSER_TEMPORAL_*` set it apart from the backend's. |
+| `COMPOSER_NEXUS_ENDPOINT` | Read by the backend: the Nexus endpoint that reaches the composer (default `music-composer`). |
+
+`scripts/setup-temporal.sh` creates the two namespaces and the Nexus endpoint when they are missing, on a dev server or self-hosted cluster (`temporal` CLI) or on Temporal Cloud (`tcld`).

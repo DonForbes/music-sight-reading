@@ -179,6 +179,53 @@ class SummaryResponse(ApiModel):
     last_played_on: date | None
 
 
+class Tune(ApiModel):
+    """A sight-reading piece the user has been given: the index entry kept in their workflow.
+
+    The piece itself, MusicXML included, stays in the composer's PieceWorkflow (piece-<name>, in
+    the music-composer namespace) and is fetched through Nexus each time it is opened. Names are
+    reused once a piece expires, so the run ID identifies the exact piece.
+    """
+
+    name: str
+    run_id: str
+    grade: int
+    created_at: datetime
+    status: str = "composing"  # composing, ready, failed or expired, as last seen
+    title: str | None = None
+    time_signature: str | None = None
+    bars: int | None = None
+    expires_at: datetime | None = None
+    # When the piece was given to the user.
+    shown_at: datetime | None = None
+
+
+class PieceRequest(ApiModel):
+    """Input to UserWorkflow.request_piece: a piece the user already has, or (no name) a new one."""
+
+    name: str | None = Field(default=None, pattern=r"^[a-z0-9]{3}$")
+    run_id: str | None = Field(default=None, max_length=64)
+    # Set by the API from its configuration, not by the UI: workflow code can't read it itself.
+    endpoint: str
+
+
+class PieceView(ApiModel):
+    """A piece as the UI sees it. musicxml is set once status is "ready"; it is never stored in the
+    user's workflow."""
+
+    name: str
+    run_id: str
+    grade: int
+    status: str  # composing, ready, failed or expired
+    created_at: datetime
+    expires_at: datetime | None = None
+    title: str | None = None
+    time_signature: str | None = None
+    bars: int | None = None
+    musicxml: str | None = None
+    error: str | None = None
+
+
 class UserState(ApiModel):
     """Everything the workflow needs to carry across continue-as-new."""
 
@@ -201,6 +248,8 @@ class UserState(ApiModel):
     locked_until: datetime | None = None
     # Guest accounts are tied to one device and always keep history for GUEST_HISTORY_RETENTION_DAYS.
     guest: bool = False
+    # Sight-reading pieces the user has been given, newest first (at most MAX_TUNES).
+    tunes: list[Tune] = []
 
 
 class UserWorkflowInput(ApiModel):

@@ -731,3 +731,227 @@ dialog.settings::backdrop {
   min-width: 6.5rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* ----- sight reading ----- */
+
+.tune-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tune {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.tune-title {
+  font-weight: 600;
+}
+
+/* While a piece is composed: a status line along the bottom of the screen. Phrases cross it a
+   couple at a time (see StatusTicker), each placed at the left and moved by its own animation. */
+.composing {
+  padding-bottom: 4rem;
+}
+
+.ticker {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  height: calc(1.5em + 1.2rem + env(safe-area-inset-bottom));
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+}
+
+.ticker-phrase,
+.ticker-still {
+  position: absolute;
+  top: 0.6rem;
+  line-height: 1.5em;
+  white-space: nowrap;
+}
+
+.ticker-phrase {
+  left: 0;
+  will-change: transform;
+}
+
+.ticker-still {
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+/* The piece, full screen, ideally with the phone held sideways (landscape). */
+.piece-player {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+}
+
+/* The title bar, in the app's title-bar colours: piece on the left, countdown in the centre,
+   Finished on the right. Equal outer columns keep the countdown centred. */
+.piece-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  padding: calc(0.4rem + env(safe-area-inset-top)) 0.75rem 0.4rem;
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+/* Home icon and the piece's title, in the bar's left column. */
+.piece-start {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.piece-home {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0.25rem;
+  margin-left: -0.5rem;
+  border: none;
+  background: none;
+  color: var(--nav-ink);
+}
+
+.piece-home:hover {
+  color: var(--nav-ink-muted);
+}
+
+.piece-home:focus-visible {
+  outline-color: var(--nav-ink);
+}
+
+.piece-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.piece-heading > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.piece-heading .small {
+  color: var(--nav-ink-muted);
+}
+
+.piece-countdown {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--nav-ink);
+}
+
+.piece-countdown.go {
+  padding: 0.2rem 0.9rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.piece-finished {
+  justify-self: end;
+  border: none;
+  background: var(--nav-ink);
+  color: var(--nav-bg);
+  font-weight: 600;
+}
+
+.piece-finished:hover {
+  background: var(--nav-ink-muted);
+}
+
+/* The accent-blue focus ring is hard to see on the indigo bar. */
+.piece-finished:focus-visible {
+  outline-color: var(--nav-ink);
+}
+
+/* Shown on a phone held upright, where the orientation couldn't be locked to landscape. */
+.rotate-hint {
+  display: none;
+  margin: 0;
+  padding: 0.3rem 0.75rem;
+  text-align: center;
+  font-size: 0.85rem;
+  background: var(--surface);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate-hint {
+    display: block;
+  }
+}
+
+/* The score is drawn at its own size (see engrave.ts: a staff of about 7 mm) and as wide as this
+   box; when that is taller than the screen it scrolls rather than shrinking. Narrow at the sides:
+   with the engraver's own margin each side of the music stays well inside 1 cm. */
+.score {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0.5rem calc(0.25rem + env(safe-area-inset-right)) calc(0.5rem + env(safe-area-inset-bottom))
+    calc(0.25rem + env(safe-area-inset-left));
+  padding: 0.25rem 0;
+}
+
+.score-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* After the 30 seconds: one bright flash over the whole screen, then the music again. */
+.piece-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  background: var(--accent);
+  animation: piece-flash 1.2s ease-out forwards;
+}
+
+@keyframes piece-flash {
+  0%,
+  40% {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece-flash {
+    animation-duration: 1.2s;
+    animation-timing-function: steps(1, end);
+  }
+}
