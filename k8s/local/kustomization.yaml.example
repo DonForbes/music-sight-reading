@@ -31,11 +31,11 @@ secretGenerator:
   - name: composer-llm
     envs:
       - llm-secret.env
-  # Only if the composer's namespace needs a different Temporal API key from the backend's:
-  # uncomment and fill in composer-temporal-secret.env.
-  #- name: composer-temporal-credentials
-  #  envs:
-  #    - composer-temporal-secret.env
+  # The composer's own Temporal Cloud API key (composer-temporal-secret.env), filled in by
+  # `make temporal-setup-cloud`; it takes the place of temporal-credentials for the composer.
+  - name: composer-temporal-credentials
+    envs:
+      - composer-temporal-secret.env
   # Temporal Cloud with an API key: uncomment and fill in temporal-secret.env.
   #- name: temporal-credentials
   #  envs:

@@ -80,12 +80,14 @@ For Temporal Cloud, install the CLI's cloud extension and sign in first: `brew i
 
 The endpoint's description, shown in the Temporal UI and on Temporal Cloud, is the full API of the composer's Nexus service: its operations, inputs, outputs and errors. It comes from `composer/nexus-endpoint.md`, and running the script again refreshes it.
 
-On Temporal Cloud the namespaces are `music-sight-reading.<account>` and `music-composer.<account>`. The backend's key only needs `music-sight-reading.<account>`, because the backend reaches the composer through Nexus. The composer connects to `music-composer.<account>`, by default with the same key (`temporal-credentials`).
+On Temporal Cloud the namespaces are `music-sight-reading.<account>` and `music-composer.<account>`. The backend's key only needs `music-sight-reading.<account>`, because the backend reaches the composer through Nexus. The composer connects to `music-composer.<account>` with a key of its own.
 
-So `make temporal-setup-cloud` also makes sure that key can use the composer's namespace. A Temporal Cloud API key acts as its owner, so the script finds the key by name (`TEMPORAL_API_KEY_NAME`, e.g. `music-sight-reading-api-key`, in `k8s/local/temporal.env`) and grants its owner write access to `music-composer.<account>`:
-- **Owned by a service account:** the access is granted with `temporal cloud service-account update --namespace-access`, which changes only that namespace. It's skipped if the account already has write access, or an account role that covers every namespace.
-- **Owned by a user:** the script says which user to give the access to (in the Cloud UI, or `temporal cloud user edit`), and changes nothing.
-- **A service account limited to one namespace:** it can't be given a second one, so the script stops; use a key whose account isn't limited to one namespace, or give the composer its own key (`composer-temporal-secret.env`).
+Each app has its own credentials, so neither can reach the other's namespace: the backend reaches the composer only through Nexus. After creating the namespaces and the endpoint, `make temporal-setup-cloud`:
+- **Checks the backend's key** (`TEMPORAL_API_KEY_NAME`, e.g. `music-sight-reading-api-key`) can write to `music-sight-reading.<account>`, and warns if not. It never changes it.
+- **Makes sure the composer has a service account of its own** (`COMPOSER_SERVICE_ACCOUNT_NAME`, default `music-composer-service-account`) with write access to `music-composer.<account>` and nothing else: created with no account role if it's missing, given write if it has less, and never lowered.
+- **Looks for that account's API key** (`COMPOSER_API_KEY_NAME`, default `music-composer-api-key`). The CLI can only create keys for the person signed in, so when it's missing the script says how to create it in the Cloud UI. Then it asks you to paste the key (hidden as you type) and saves it in `k8s/local/composer-temporal-secret.env`, readable only by you. That file feeds the `composer-temporal-credentials` Secret, which the composer uses in place of the shared `temporal-credentials` key. `make k8s-init` creates the file empty, and an empty one changes nothing. Once it holds a key you aren't asked again; to replace it, delete its `TEMPORAL_API_KEY` line and run the setup again. Then deploy with `make k8s-apply`.
+
+Listings are read page by page, since an account can hold far more API keys and service accounts than fit on one page.
 
 ### Sign-in
 
@@ -127,6 +129,7 @@ pnpm dev
 ```bash
 cd backend && uv run pytest     # note picking, summaries, workflow tests, and pieces through Nexus against a fake composer (local dev server)
 cd composer && uv run pytest    # MusicXML checks, the agent, the durable piece workflow and the Nexus service (scripted model)
+scripts/test-setup-temporal.sh  # the Temporal Cloud setup steps, against a fake `temporal` command
 cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-detection tests (vitest)
 ```
 

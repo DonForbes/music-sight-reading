@@ -14,18 +14,26 @@
 #   scripts/setup-temporal.sh dev   [--address localhost:7233]
 #       A dev server or self-hosted cluster, with the temporal CLI.
 #   scripts/setup-temporal.sh cloud --account <account id> [--project <name or id>] [--region <region>]
-#                                   [--api-key-name <name>]
+#                                   [--api-key-name <name>] [--composer-service-account <name>]
+#                                   [--composer-api-key-name <name>] [--composer-secret-file <env file>]
 #                                   [--auth-method api_key|mtls [--ca-certificate-file <pem>]]
 #       Temporal Cloud, with the Temporal CLI's cloud extension (`brew install temporalio/brew/temporal-cloud`,
 #       then sign in with `temporal cloud login`). New namespaces and the endpoint go in the project
 #       (TEMPORAL_PROJECT, default "default": the account's default project). --region, and for mTLS
-#       --ca-certificate-file, are only needed when a namespace has to be created. The owner of the
-#       API key named by --api-key-name (TEMPORAL_API_KEY_NAME), which the apps connect with, is given
-#       write access to the composer's namespace too.
+#       --ca-certificate-file, are only needed when a namespace has to be created. It checks that the
+#       backend's API key (--api-key-name, TEMPORAL_API_KEY_NAME) can use the backend's namespace, and
+#       makes sure the composer has a service account of its own (COMPOSER_SERVICE_ACCOUNT_NAME, default
+#       music-composer-service-account) with write access to its namespace only. The composer's API key
+#       (COMPOSER_API_KEY_NAME, default music-composer-api-key) is created in the Cloud UI: the script
+#       says how, then asks for it and saves it in --composer-secret-file (the composer's Secret).
 #
 # Names can be changed with SIGHT_READING_NAMESPACE, COMPOSER_NAMESPACE, COMPOSER_NEXUS_ENDPOINT,
-# COMPOSER_TASK_QUEUE, RETENTION_DAYS (default 30) and, on Temporal Cloud, TEMPORAL_PROJECT and
-# TEMPORAL_API_KEY_NAME.
+# COMPOSER_TASK_QUEUE, RETENTION_DAYS (default 30) and, on Temporal Cloud, TEMPORAL_PROJECT,
+# TEMPORAL_API_KEY_NAME, COMPOSER_SERVICE_ACCOUNT_NAME and COMPOSER_API_KEY_NAME.
+#
+# If it seems stuck, run it with --debug (or DEBUG=1, e.g. `DEBUG=1 make temporal-setup-cloud`): every
+# temporal command is shown with how long it took, its exit status and its output. A Cloud call that
+# takes longer than TEMPORAL_COMMAND_TIMEOUT (default 10m) is stopped.
 set -eu
 
 SIGHT_READING_NAMESPACE=${SIGHT_READING_NAMESPACE:-music-sight-reading}
@@ -33,6 +41,11 @@ COMPOSER_NAMESPACE=${COMPOSER_NAMESPACE:-music-composer}
 ENDPOINT=${COMPOSER_NEXUS_ENDPOINT:-music-composer}
 TASK_QUEUE=${COMPOSER_TASK_QUEUE:-music-composer}
 RETENTION_DAYS=${RETENTION_DAYS:-30}
+# DEBUG=1 (or --debug) shows every temporal command, how long it took and what it printed.
+DEBUG=${DEBUG:-}
+# How long one Temporal Cloud call may take before it is stopped (creating a namespace waits for it).
+COMMAND_TIMEOUT=${TEMPORAL_COMMAND_TIMEOUT:-10m}
+export DEBUG COMMAND_TIMEOUT
 # The endpoint's description, shown in the Temporal UI: the full API of the composer's Nexus service.
 # It lives with the composer's code; the Compose setup container mounts it at the same relative path.
 DESCRIPTION_FILE=${COMPOSER_ENDPOINT_DESCRIPTION:-$(dirname "$0")/../composer/nexus-endpoint.md}
@@ -45,11 +58,37 @@ usage() {
 
 say() { printf '%s\n' "$*"; }
 
+# Debug output goes to file descriptor 3, a copy of stderr, so it shows even where the script hides
+# a command's output with >/dev/null 2>&1.
+exec 3>&2
+debug() { [ -z "${DEBUG:-}" ] || printf 'debug: %s\n' "$*" >&3; }
+
+# Every `temporal` command the script runs goes through here. Standard input is closed, so a prompt
+# fails at once instead of waiting unseen; Cloud calls get a timeout, so a stuck call fails instead
+# of hanging. With DEBUG=1 each call is shown with its exit status, how long it took and its output.
+temporal_cli() {
+  [ "$1" != cloud ] || set -- "$@" --command-timeout "${COMMAND_TIMEOUT:-10m}"
+  if [ -z "${DEBUG:-}" ]; then
+    command temporal "$@" </dev/null
+    return
+  fi
+  debug "run:  temporal $*"
+  _started=$(date +%s) _output=$(mktemp) _status=0
+  command temporal "$@" </dev/null >"$_output" 2>&3 || _status=$?
+  debug "exit $_status after $(($(date +%s) - _started))s"
+  head -n 20 "$_output" | sed 's/^/debug:   | /' >&3
+  [ "$(wc -l <"$_output")" -le 20 ] || debug "  | ... ($(wc -l <"$_output" | tr -d ' ') lines)"
+  cat "$_output"
+  rm -f "$_output"
+  return "$_status"
+}
+
 setup_dev() {
   address=${TEMPORAL_ADDRESS:-localhost:7233}
   while [ $# -gt 0 ]; do
     case $1 in
       --address) address=$2; shift 2 ;;
+      --debug) DEBUG=1; export DEBUG; shift ;;
       -h|--help) usage ;;
       *) say "Unknown option: $1"; usage 1 ;;
     esac
@@ -57,63 +96,86 @@ setup_dev() {
   command -v temporal >/dev/null || { say "The temporal CLI is needed: https://docs.temporal.io/cli"; exit 1; }
 
   for namespace in "$SIGHT_READING_NAMESPACE" "$COMPOSER_NAMESPACE"; do
-    if temporal operator namespace describe --address "$address" --namespace "$namespace" >/dev/null 2>&1; then
+    if temporal_cli operator namespace describe --address "$address" --namespace "$namespace" >/dev/null 2>&1; then
       say "exists:  namespace $namespace"
     else
-      temporal operator namespace create --address "$address" --namespace "$namespace" --retention "${RETENTION_DAYS}d" >/dev/null
+      temporal_cli operator namespace create --address "$address" --namespace "$namespace" --retention "${RETENTION_DAYS}d" >/dev/null
       say "created: namespace $namespace"
     fi
   done
 
   # A dev server or self-hosted cluster has no per-endpoint caller allow list.
-  if temporal operator nexus endpoint get --address "$address" --name "$ENDPOINT" >/dev/null 2>&1; then
+  if temporal_cli operator nexus endpoint get --address "$address" --name "$ENDPOINT" >/dev/null 2>&1; then
     say "exists:  Nexus endpoint $ENDPOINT"
-    temporal operator nexus endpoint update --address "$address" --name "$ENDPOINT" \
+    temporal_cli operator nexus endpoint update --address "$address" --name "$ENDPOINT" \
       --description-file "$DESCRIPTION_FILE" >/dev/null
     say "updated: Nexus endpoint $ENDPOINT description"
   else
-    temporal operator nexus endpoint create --address "$address" --name "$ENDPOINT" \
+    temporal_cli operator nexus endpoint create --address "$address" --name "$ENDPOINT" \
       --target-namespace "$COMPOSER_NAMESPACE" --target-task-queue "$TASK_QUEUE" \
       --description-file "$DESCRIPTION_FILE" >/dev/null
     say "created: Nexus endpoint $ENDPOINT -> $COMPOSER_NAMESPACE / $TASK_QUEUE"
   fi
 }
 
-# The ID of the Temporal Cloud project with this name (or ID), or nothing for the default project.
-project_id() {
-  case $1 in
-    ""|default) return 0 ;;
-  esac
-  temporal cloud project list -o json | python3 -c '
-import json, sys
-wanted = sys.argv[1]
-def projects(node):
-    """Every object in the listing that has an id, wherever the listing nests them."""
-    if isinstance(node, dict):
-        if any(k in node for k in ("id", "projectId", "project_id")):
-            yield node
-        for value in node.values():
-            yield from projects(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from projects(value)
-def names(node):
-    found = [node.get(k) for k in ("id", "projectId", "project_id", "name", "displayName", "display_name")]
-    spec = node.get("spec") if isinstance(node.get("spec"), dict) else {}
-    found += [spec.get(k) for k in ("name", "displayName", "display_name")]
-    return {str(n) for n in found if n}
-for project in projects(json.load(sys.stdin)):
-    if wanted in names(project):
-        print(project.get("id") or project.get("projectId") or project.get("project_id"))
-        break
-' "$1"
+# Runs a `temporal cloud ... get` and prints its JSON; on failure, says what couldn't be read (the CLI
+# has already printed why) and fails. Callers run it in $(...) and add `|| exit 1`.
+cloud_json() {
+  what=$1
+  shift
+  temporal_cli cloud "$@" -o json || { say "Couldn't read $what from Temporal Cloud (see the error above)." >&2; return 1; }
 }
 
-# "<owner type> <owner id>" of the Temporal Cloud API key with this display name (or ID), if any.
-api_key_owner() {
-  temporal cloud apikey list -o json | python3 -c '
+# Runs a `temporal cloud ... list` through every page and prints one JSON object holding all the items
+# (e.g. {"ApiKeys": [...]}): an account can have many more than fit on a page. Fails like cloud_json.
+cloud_list() {
+  python3 - "$@" <<'PY'
+import json, os, subprocess, sys, time
+what, args = sys.argv[1], sys.argv[2:]
+debug = os.environ.get("DEBUG")
+merged, token = {}, ""
+for _ in range(500):
+    command = ["temporal", "cloud", *args, "-o", "json", "--page-size", "100"] + (["--page-token", token] if token else [])
+    command += ["--command-timeout", os.environ.get("COMMAND_TIMEOUT", "10m")]
+    if debug:
+        sys.stderr.write("debug: run:  " + " ".join(command) + "\n")
+        started = time.time()
+    # No standard input, so a prompt fails at once instead of waiting unseen (see temporal_cli).
+    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if debug:
+        sys.stderr.write(f"debug: exit {result.returncode} after {time.time() - started:.0f}s, {len(result.stdout)} bytes\n")
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        sys.exit(f"Couldn't read {what} from Temporal Cloud (see the error above).")
+    try:
+        page = json.loads(result.stdout)
+    except ValueError:
+        sys.exit(f"Temporal Cloud returned {what} as output that is not JSON.")
+    for key, value in page.items():
+        if isinstance(value, list):
+            merged.setdefault(key, []).extend(value)
+    token = page.get("NextPageToken") or page.get("nextPageToken") or ""
+    if not token:
+        break
+print(json.dumps(merged))
+PY
+}
+
+# Reads JSON on stdin with a small Python program, failing with a message if it isn't valid JSON.
+read_json() {
+  python3 -c "
 import json, sys
-wanted = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit('Temporal Cloud returned output that is not JSON.')
+$1
+" "$2"
+}
+
+# Python helpers shared by the readers below: every object in a JSON document, and a field looked up
+# on an object or its "spec".
+JSON_HELPERS='
 def objects(node):
     if isinstance(node, dict):
         yield node
@@ -128,92 +190,249 @@ def field(node, *names):
             if source.get(name):
                 return str(source[name])
     return ""
-for key in objects(json.load(sys.stdin)):
-    if wanted in (field(key, "displayName", "display_name", "name"), field(key, "id", "keyId", "key_id")):
-        owner_type = field(key, "ownerType", "owner_type").lower().replace("_", "-")
-        kind = "service-account" if "service" in owner_type else "user" if "user" in owner_type else owner_type
-        print(kind or "unknown", field(key, "ownerId", "owner_id"))
+'
+
+# The ID of the Temporal Cloud project with this name (or ID); nothing for the default project.
+project_id() {
+  case $1 in
+    ""|default) return 0 ;;
+  esac
+  listing=$(cloud_list "the projects" project list) || return 1
+  printf '%s' "$listing" | read_json "$JSON_HELPERS"'
+wanted = sys.argv[1]
+for project in objects(data):
+    ids = [field(project, "id", "projectId", "project_id")]
+    if ids[0] and wanted in ids + [field(project, "name", "displayName", "display_name")]:
+        print(ids[0])
         break
 ' "$1"
 }
 
-# How a service account can reach a namespace: "yes" (it already has write or admin, or an account
-# role that covers every namespace), "scoped" (it is limited to one namespace), or "no".
-service_account_access() {
-  temporal cloud service-account get --service-account-id "$1" -o json | python3 -c '
-import json, sys
-namespace = sys.argv[1]
-account = json.load(sys.stdin)
-def objects(node):
-    if isinstance(node, dict):
-        yield node
-        for value in node.values():
-            yield from objects(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from objects(value)
-for node in objects(account):
-    if any(k in node for k in ("namespaceScopedAccess", "namespace_scoped_access")):
-        print("scoped"); raise SystemExit
-    for key in ("accountAccess", "account_access"):
-        role = str((node.get(key) or {}).get("role", "")).lower() if isinstance(node.get(key), dict) else ""
-        if any(r in role for r in ("owner", "admin")):
-            print("yes"); raise SystemExit
-    for key in ("namespaceAccesses", "namespace_accesses"):
-        access = node.get(key)
-        if isinstance(access, dict) and namespace in access:
-            permission = json.dumps(access[namespace]).lower()
-            if "write" in permission or "admin" in permission:
-                print("yes"); raise SystemExit
-print("no")
+# The owner of the Temporal Cloud API key with this display name (or ID), as "service-account <id>"
+# or "user <id>"; "unknown" when the key's owner can't be told; nothing when there is no such key.
+api_key_owner() {
+  listing=$(cloud_list "the API keys" apikey list) || return 1
+  printf '%s' "$listing" | read_json "$JSON_HELPERS"'
+wanted = sys.argv[1]
+for key in objects(data):
+    if wanted in (field(key, "displayName", "display_name"), field(key, "id", "keyId", "key_id")):
+        owner_type = field(key, "ownerType", "owner_type").lower()
+        owner_id = field(key, "ownerId", "owner_id")
+        kind = "service-account" if "service" in owner_type else "user" if "user" in owner_type else ""
+        print(f"{kind} {owner_id}" if kind and owner_id else "unknown")
+        break
+' "$1"
+}
+
+# The ID of the API key with this display name owned by the given service account, if any.
+service_account_key() {
+  listing=$(cloud_list "service account $1's API keys" apikey list --service-account-id "$1") || return 1
+  printf '%s' "$listing" | read_json "$JSON_HELPERS"'
+wanted = sys.argv[1]
+for key in objects(data):
+    if field(key, "displayName", "display_name") == wanted:
+        print(field(key, "id", "keyId", "key_id") or "?")
+        break
 ' "$2"
 }
 
-# Gives the owner of the apps' API key write access to the composer's namespace, so the composer
-# worker can connect with the same key as the backend.
-grant_key_access() {
+# The ID of the service account with this name (or ID), if any.
+service_account_id() {
+  listing=$(cloud_list "the service accounts" service-account list) || return 1
+  printf '%s' "$listing" | read_json "$JSON_HELPERS"'
+wanted = sys.argv[1]
+for account in objects(data):
+    account_id = field(account, "id")
+    if account_id and wanted in (account_id, field(account, "name", "displayName", "display_name")):
+        print(account_id)
+        break
+' "$1"
+}
+
+# What a service account may do in a namespace: "account" (an owner or admin account role, which
+# covers every namespace), "scoped <namespace> <permission>" (limited to that one namespace), its
+# permission there ("admin", "write" or "read"), or "none".
+service_account_access() {
+  account=$(cloud_json "service account $1" service-account get --service-account-id "$1") || return 1
+  printf '%s' "$account" | read_json "$JSON_HELPERS"'
+namespace = sys.argv[1]
+def plain(value):
+    """ROLE_ADMIN, PERMISSION_WRITE, finance-admin ... as admin, write, finance_admin."""
+    value = str(value or "").lower().replace("-", "_")
+    for prefix in ("role_", "permission_"):
+        value = value.removeprefix(prefix)
+    return value
+def permission(entry):
+    if isinstance(entry, dict):
+        inner = entry.get("access") if isinstance(entry.get("access"), dict) else entry
+        return plain(inner.get("permission"))
+    return plain(entry)
+found = "none"
+for node in objects(data):
+    for key in ("namespaceScopedAccess", "namespace_scoped_access"):
+        scoped = node.get(key)
+        if isinstance(scoped, dict):
+            print("scoped", scoped.get("namespace", "?"), permission(scoped) or "none"); sys.exit()
+    for key in ("accountAccess", "account_access"):
+        access = node.get(key)
+        if isinstance(access, dict) and plain(access.get("role")) in ("owner", "admin"):
+            print("account"); sys.exit()
+    for key in ("namespaceAccesses", "namespace_accesses"):
+        access = node.get(key)
+        entries = []
+        if isinstance(access, dict) and namespace in access:
+            entries = [access[namespace]]
+        elif isinstance(access, list):
+            entries = [e for e in access if isinstance(e, dict) and e.get("namespace") == namespace]
+        for entry in entries:
+            p = permission(entry)
+            if p == "admin" or (p == "write" and found != "admin") or (p == "read" and found == "none"):
+                found = p
+print(found)
+' "$2"
+}
+
+# Checks, without changing anything, that the backend's API key can use the backend's namespace.
+check_backend_key() {
   key_name=$1 namespace=$2
-  [ -n "$key_name" ] || { say "skipped: no API key name, so no access granted to $namespace"; return 0; }
-  set -- $(api_key_owner "$key_name")
-  owner_type=${1:-} owner_id=${2:-}
+  [ -n "$key_name" ] || return 0
+  owner=$(api_key_owner "$key_name") || exit 1
+  owner_type=${owner%% *} owner_id=${owner#* }
   case $owner_type in
-    "") say "No Temporal Cloud API key called $key_name (see: temporal cloud apikey list)"; exit 1 ;;
+    "") say "warning: no Temporal Cloud API key called $key_name, the backend's key (TEMPORAL_API_KEY_NAME)" ;;
     service-account)
-      case $(service_account_access "$owner_id" "$namespace") in
-        yes) say "access:  API key $key_name (service account $owner_id) can already use $namespace" ;;
-        scoped)
-          say "API key $key_name belongs to service account $owner_id, which is limited to one namespace and"
-          say "can't be given $namespace: use an account- or project-scoped service account's key instead."
-          exit 1 ;;
-        *)
-          temporal cloud service-account update --service-account-id "$owner_id" \
-            --namespace-access "$namespace=write" --idempotent >/dev/null
-          say "granted: API key $key_name (service account $owner_id) write access to $namespace" ;;
+      access=$(service_account_access "$owner_id" "$namespace") || exit 1
+      case $access in
+        account|admin|write|"scoped $namespace admin"|"scoped $namespace write")
+          say "backend: API key $key_name can use $namespace ($access)" ;;
+        *) say "warning: API key $key_name (service account $owner_id) can't write to $namespace ($access)" ;;
       esac ;;
-    *)
-      # Changing a user's access means re-applying their whole definition: left to a person.
-      say "API key $key_name belongs to a user ($owner_id). Give that user write access to $namespace"
-      say "in the Temporal Cloud UI, or with: temporal cloud user edit --user-id $owner_id" ;;
+    *) say "backend: API key $key_name belongs to a user ($owner_id); check their access to $namespace in the UI" ;;
   esac
 }
 
+# Saves an API key, read from stdin so it never appears in a command line, as TEMPORAL_API_KEY in an
+# env file: an existing key line is replaced and everything else kept. Only you can read the file.
+save_api_key() {
+  # The program goes in -c, so standard input is left for the key.
+  python3 -c '
+import os, sys
+path = sys.argv[1]
+key = sys.stdin.readline().strip()
+if not key:
+    sys.exit("No key given.")
+lines = open(path).read().splitlines() if os.path.exists(path) else []
+kept = [line for line in lines if not line.startswith("TEMPORAL_API_KEY=")]
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write("\n".join(kept + ["TEMPORAL_API_KEY=" + key]) + "\n")
+os.chmod(path, 0o600)
+' "$1"
+}
+
+# Whether an env file already holds a TEMPORAL_API_KEY with a value.
+has_api_key() {
+  [ -f "$1" ] && grep -q '^TEMPORAL_API_KEY=.' "$1"
+}
+
+# Asks for the composer's API key and saves it in its Secret's env file, when the file has none yet
+# and someone is at the terminal: the key is created in the Cloud UI and shown only once.
+ask_for_composer_key() {
+  file=$1 key_name=$2
+  [ -n "$file" ] || return 0
+  if has_api_key "$file"; then
+    say "saved:   the composer's API key is in $file"
+    return 0
+  fi
+  if [ ! -t 0 ]; then
+    say "  Then save it in $file as TEMPORAL_API_KEY=<the key>, or run this again to be asked for it."
+    return 0
+  fi
+  # Echo goes off before the prompt appears, so even a paste that arrives at once isn't shown.
+  stty -echo 2>/dev/null || true
+  printf 'Paste %s to save it in %s (hidden), or press Enter to skip: ' "$key_name" "$file"
+  IFS= read -r key || key=""
+  stty echo 2>/dev/null || true
+  printf '\n'
+  if [ -z "$key" ]; then
+    say "skipped: run this again to save it, or put it in $file as TEMPORAL_API_KEY=<the key>"
+    return 0
+  fi
+  printf '%s\n' "$key" | save_api_key "$file"
+  key=""
+  say "saved:   the composer's API key in $file (only you can read it). Deploy it with: make k8s-apply"
+}
+
+# Makes sure the composer has a service account of its own with write access to its namespace, and
+# gets its API key into the composer's Secret: the CLI can only create keys for the person signed in,
+# so the key is created in the Cloud UI and pasted here.
+ensure_composer_account() {
+  account_name=$1 key_name=$2 namespace=$3 secret_file=${4:-}
+  id=$(service_account_id "$account_name") || exit 1
+  if [ -z "$id" ]; then
+    # Scoped to the composer's namespace: it can use that and nothing else. (A plain `create` must
+    # also be given an account role, which reaches further than the composer needs.)
+    temporal_cli cloud service-account create-namespace-scoped --auto-confirm --name "$account_name" \
+      --namespace "$namespace" --namespace-permission write \
+      --description "The music-composer worker: write access to $namespace only." --idempotent >/dev/null
+    id=$(service_account_id "$account_name") || exit 1
+    [ -n "$id" ] || { say "Created service account $account_name but can't find it (see: temporal cloud service-account list)"; exit 1; }
+    say "created: service account $account_name ($id), write access to $namespace only"
+  else
+    access=$(service_account_access "$id" "$namespace") || exit 1
+    case $access in
+      account|admin|write|"scoped $namespace admin"|"scoped $namespace write")
+        say "exists:  service account $account_name ($id) can use $namespace ($access)" ;;
+      "scoped $namespace "*)
+        temporal_cli cloud service-account update --auto-confirm --service-account-id "$id" --namespace-permission write --idempotent >/dev/null
+        say "granted: service account $account_name write access to $namespace (had: ${access##* })" ;;
+      scoped*)
+        say "Service account $account_name is limited to another namespace (${access#scoped }) and can't be given"
+        say "$namespace: choose another name with COMPOSER_SERVICE_ACCOUNT_NAME."
+        exit 1 ;;
+      none|read)
+        temporal_cli cloud service-account update --auto-confirm --service-account-id "$id" \
+          --namespace-access "$namespace=write" --idempotent >/dev/null
+        say "granted: service account $account_name write access to $namespace (had: $access)" ;;
+      *) say "Unexpected access '$access' for service account $account_name: nothing changed."; exit 1 ;;
+    esac
+  fi
+
+  key_id=$(service_account_key "$id" "$key_name") || exit 1
+  if [ -n "$key_id" ]; then
+    say "exists:  API key $key_name for $account_name"
+  elif ! has_api_key "$secret_file"; then
+    say ""
+    say "To do: give the composer its API key. The CLI can only create keys for you, not a service account,"
+    say "so in the Temporal Cloud UI open Settings > Service accounts > $account_name and create an API key"
+    say "named $key_name. It is shown once: copy it."
+  fi
+  ask_for_composer_key "$secret_file" "$key_name"
+}
 setup_cloud() {
   account="" project=${TEMPORAL_PROJECT:-default} region="" auth_method=api_key ca_file=""
   key_name=${TEMPORAL_API_KEY_NAME:-}
+  composer_account=${COMPOSER_SERVICE_ACCOUNT_NAME:-music-composer-service-account}
+  composer_key=${COMPOSER_API_KEY_NAME:-music-composer-api-key}
+  composer_secret_file=${COMPOSER_SECRET_FILE:-}
   while [ $# -gt 0 ]; do
     case $1 in
       --account) account=$2; shift 2 ;;
       --project) project=$2; shift 2 ;;
       --api-key-name) key_name=$2; shift 2 ;;
+      --composer-service-account) composer_account=$2; shift 2 ;;
+      --composer-api-key-name) composer_key=$2; shift 2 ;;
+      --composer-secret-file) composer_secret_file=$2; shift 2 ;;
       --region) region=$2; shift 2 ;;
       --auth-method) auth_method=$2; shift 2 ;;
       --ca-certificate-file) ca_file=$2; shift 2 ;;
+      --debug) DEBUG=1; export DEBUG; shift ;;
       -h|--help) usage ;;
       *) say "Unknown option: $1"; usage 1 ;;
     esac
   done
   [ -n "$account" ] || { say "--account is required (the suffix of your namespaces, e.g. a2dd6)"; exit 1; }
-  command -v temporal >/dev/null && temporal cloud whoami >/dev/null 2>&1 || {
+  command -v temporal >/dev/null && temporal_cli cloud whoami >/dev/null 2>&1 || {
     say "The Temporal CLI's cloud extension is needed, signed in:"
     say "  brew install temporalio/brew/temporal-cloud && temporal cloud login"
     exit 1
@@ -222,7 +441,7 @@ setup_cloud() {
   # New namespaces and the endpoint are created in the project; "default" is the account's default.
   set --
   if [ "$project" != default ] && [ -n "$project" ]; then
-    id=$(project_id "$project")
+    id=$(project_id "$project") || exit 1
     [ -n "$id" ] || { say "No Temporal Cloud project called $project (see: temporal cloud project list)"; exit 1; }
     set -- --project-id "$id"
     say "project: $project ($id)"
@@ -231,7 +450,7 @@ setup_cloud() {
   fi
 
   for name in "$SIGHT_READING_NAMESPACE" "$COMPOSER_NAMESPACE"; do
-    if temporal cloud namespace get --namespace "$name.$account" >/dev/null 2>&1; then
+    if temporal_cli cloud namespace get --namespace "$name.$account" >/dev/null 2>&1; then
       # Left where it is: moving it between projects is `temporal cloud namespace move-to-project`.
       say "exists:  namespace $name.$account"
       continue
@@ -246,25 +465,26 @@ setup_cloud() {
     esac
     # Waits until the namespace is created; --idempotent makes a repeat harmless.
     # shellcheck disable=SC2086 # $auth is two or three separate flags
-    temporal cloud namespace create --name "$name" --region "$region" --retention-days "$RETENTION_DAYS" \
+    temporal_cli cloud namespace create --auto-confirm --name "$name" --region "$region" --retention-days "$RETENTION_DAYS" \
       $auth --idempotent "$@" >/dev/null
     say "created: namespace $name.$account"
   done
 
-  if temporal cloud nexus endpoint get --name "$ENDPOINT" >/dev/null 2>&1; then
+  if temporal_cli cloud nexus endpoint get --name "$ENDPOINT" >/dev/null 2>&1; then
     say "exists:  Nexus endpoint $ENDPOINT"
-    temporal cloud nexus endpoint update --name "$ENDPOINT" --description-file "$DESCRIPTION_FILE" >/dev/null
+    temporal_cli cloud nexus endpoint update --auto-confirm --name "$ENDPOINT" --description-file "$DESCRIPTION_FILE" --idempotent >/dev/null
     say "updated: Nexus endpoint $ENDPOINT description"
-    temporal cloud nexus endpoint allowed-namespace add --name "$ENDPOINT" \
+    temporal_cli cloud nexus endpoint allowed-namespace add --auto-confirm --name "$ENDPOINT" \
       --namespace "$SIGHT_READING_NAMESPACE.$account" --idempotent >/dev/null
     say "allowed: $SIGHT_READING_NAMESPACE.$account may call $ENDPOINT"
   else
-    temporal cloud nexus endpoint create --name "$ENDPOINT" \
+    temporal_cli cloud nexus endpoint create --auto-confirm --name "$ENDPOINT" \
       --target-namespace "$COMPOSER_NAMESPACE.$account" --target-task-queue "$TASK_QUEUE" \
       --allow-namespace "$SIGHT_READING_NAMESPACE.$account" --description-file "$DESCRIPTION_FILE" --idempotent "$@" >/dev/null
     say "created: Nexus endpoint $ENDPOINT -> $COMPOSER_NAMESPACE.$account / $TASK_QUEUE (callable from $SIGHT_READING_NAMESPACE.$account)"
   fi
-  grant_key_access "$key_name" "$COMPOSER_NAMESPACE.$account"
+  check_backend_key "$key_name" "$SIGHT_READING_NAMESPACE.$account"
+  ensure_composer_account "$composer_account" "$composer_key" "$COMPOSER_NAMESPACE.$account" "$composer_secret_file"
 }
 
 [ -f "$DESCRIPTION_FILE" ] || { say "Missing the endpoint description: $DESCRIPTION_FILE"; exit 1; }

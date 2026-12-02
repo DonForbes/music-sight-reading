@@ -13,8 +13,10 @@ CLOUD_SETTINGS := k8s/local/temporal.env
 TEMPORAL_ACCOUNT ?= $(shell sed -n 's/^TEMPORAL_NAMESPACE=[^.]*\.//p' $(CLOUD_SETTINGS) 2>/dev/null)
 TEMPORAL_PROJECT ?= $(or $(shell sed -n 's/^TEMPORAL_PROJECT=//p' $(CLOUD_SETTINGS) 2>/dev/null),default)
 TEMPORAL_REGION ?= $(shell sed -n 's/^TEMPORAL_REGION=//p' $(CLOUD_SETTINGS) 2>/dev/null)
-# The API key the apps connect with; its owner is given access to the composer's namespace too.
+# The backend's API key (checked, never changed), and the composer's own service account and API key.
 TEMPORAL_API_KEY_NAME ?= $(shell sed -n 's/^TEMPORAL_API_KEY_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null)
+COMPOSER_SERVICE_ACCOUNT_NAME ?= $(or $(shell sed -n 's/^COMPOSER_SERVICE_ACCOUNT_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null),music-composer-service-account)
+COMPOSER_API_KEY_NAME ?= $(or $(shell sed -n 's/^COMPOSER_API_KEY_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null),music-composer-api-key)
 
 ifeq ($(LOCAL_TEMPORAL),1)
 COMPOSE := docker compose --profile local-temporal
@@ -43,9 +45,10 @@ build: install ## Build the backend environment and the UI bundle (ui/dist)
 lint: install ## Lint the UI
 	cd ui && pnpm lint
 
-test: install ## Run backend and composer tests, then lint and type-check/build the UI
+test: install ## Run backend, composer and setup-script tests, then lint and type-check/build the UI
 	cd backend && uv run pytest
 	cd composer && uv run pytest
+	scripts/test-setup-temporal.sh
 	cd ui && pnpm lint && pnpm build
 
 check: test ## Alias for test
@@ -74,7 +77,9 @@ temporal-setup: ## Create the namespaces and Nexus endpoint on a dev server or s
 
 temporal-setup-cloud: ## Same on Temporal Cloud (temporal cloud CLI), in TEMPORAL_PROJECT and TEMPORAL_REGION from k8s/local/temporal.env
 	scripts/setup-temporal.sh cloud --account "$(TEMPORAL_ACCOUNT)" --project "$(TEMPORAL_PROJECT)" \
-		$(if $(TEMPORAL_REGION),--region $(TEMPORAL_REGION)) $(if $(TEMPORAL_API_KEY_NAME),--api-key-name $(TEMPORAL_API_KEY_NAME))
+		$(if $(TEMPORAL_REGION),--region $(TEMPORAL_REGION)) $(if $(TEMPORAL_API_KEY_NAME),--api-key-name $(TEMPORAL_API_KEY_NAME)) \
+		--composer-service-account "$(COMPOSER_SERVICE_ACCOUNT_NAME)" --composer-api-key-name "$(COMPOSER_API_KEY_NAME)" \
+		--composer-secret-file k8s/local/composer-temporal-secret.env
 
 ## Hot-reload development (run each in its own terminal)
 
