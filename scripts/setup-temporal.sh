@@ -68,9 +68,16 @@ debug() { [ -z "${DEBUG:-}" ] || printf 'debug: %s\n' "$*" >&3; }
 
 # Every `temporal` command the script runs goes through here. Standard input is closed, so a prompt
 # fails at once instead of waiting unseen; Cloud calls get a timeout, so a stuck call fails instead
-# of hanging. With DEBUG=1 each call is shown with its exit status, how long it took and its output.
+# of hanging. Other calls (dev mode) skip the CLI's config file: a profile there with credentials,
+# such as the login `temporal cloud login` saves in the default profile, would turn on TLS against
+# a plain-text dev server. Cloud calls need that file, as the login lives there. With DEBUG=1 each
+# call is shown with its exit status, how long it took and its output.
 temporal_cli() {
-  [ "$1" != cloud ] || set -- "$@" --command-timeout "${COMMAND_TIMEOUT:-10m}"
+  if [ "$1" = cloud ]; then
+    set -- "$@" --command-timeout "${COMMAND_TIMEOUT:-10m}"
+  else
+    set -- "$@" --disable-config-file
+  fi
   if [ -z "${DEBUG:-}" ]; then
     command temporal "$@" </dev/null
     return

@@ -37,6 +37,8 @@ def record():
         changes.write(" ".join(a for a in args if a not in ("-o", "json", "--auto-confirm")) + "\n")
 created = os.path.exists(os.path.join(work, "changes")) and "service-account create" in open(os.path.join(work, "changes")).read()
 command = " ".join(args[1:3])
+if "echo-args" in args:
+    answer(" ".join(args))
 if command == "apikey list" and arg("--service-account-id"):
     answer(scenario.get("account_keys", {}).get(arg("--service-account-id"), {"ApiKeys": []}))
 if command == "apikey list":
@@ -203,6 +205,18 @@ check "grade search attribute: created as an Int, a repeat left alone" 0 "ready:
 
 run '{"search_attribute":"FAIL"}' ensure_grade_search_attribute "$NS"
 check "grade search attribute can't be added: stops" 1 "Couldn't add the search attribute grade" ""
+
+# ----- which calls read the CLI's config file -----
+
+run '{}' temporal_cli operator echo-args --address localhost:7233
+check "dev calls skip the config file, so a Cloud login there can't turn on TLS" 0 "--disable-config-file" ""
+
+run '{}' temporal_cli cloud echo-args
+case $out in
+  *--disable-config-file*) failures=$((failures + 1)); echo "FAIL: cloud calls read the config file (their login): $out" ;;
+  *--command-timeout*) echo "ok:   cloud calls read the config file (their login) and get a timeout" ;;
+  *) failures=$((failures + 1)); echo "FAIL: cloud calls get a timeout: $out" ;;
+esac
 
 # ----- projects -----
 
