@@ -73,12 +73,19 @@ The app uses two namespaces and one Nexus endpoint, the same locally and in prod
 
 ```bash
 make temporal-setup                                   # a dev server or self-hosted cluster (temporal CLI), TEMPORAL_ADDRESS=localhost:7233
-make temporal-setup-cloud TEMPORAL_ACCOUNT=<account>  # Temporal Cloud (tcld; sign in with `tcld login`); add TEMPORAL_REGION=<region> if a namespace must be created
+make temporal-setup-cloud                             # Temporal Cloud, with the Temporal CLI's cloud extension
 ```
+
+For Temporal Cloud, install the CLI's cloud extension and sign in first: `brew install temporalio/brew/temporal-cloud`, then `temporal cloud login`. The namespaces and the endpoint are created in the Temporal Cloud project named by `TEMPORAL_PROJECT`. The default is `default`, the account's default project. `make temporal-setup-cloud` reads the project, the region for new namespaces (`TEMPORAL_REGION`, with the cloud provider in front, e.g. `aws-ca-central-1`) and the account (the suffix of `TEMPORAL_NAMESPACE`) from the git-ignored `k8s/local/temporal.env`; set them there, or pass `TEMPORAL_PROJECT=`, `TEMPORAL_REGION=` and `TEMPORAL_ACCOUNT=` to make. A namespace that already exists is left in its project; move one with `temporal cloud namespace move-to-project`. The cloud extension also reads an API key from `TEMPORAL_API_KEY`, so unset that if it holds a namespace-only key.
 
 The endpoint's description, shown in the Temporal UI and on Temporal Cloud, is the full API of the composer's Nexus service: its operations, inputs, outputs and errors. It comes from `composer/nexus-endpoint.md`, and running the script again refreshes it.
 
-On Temporal Cloud the namespaces are `music-sight-reading.<account>` and `music-composer.<account>`. The composer's API key must be allowed to use `music-composer.<account>`. The backend's key only needs `music-sight-reading.<account>`, because the backend reaches the composer through Nexus.
+On Temporal Cloud the namespaces are `music-sight-reading.<account>` and `music-composer.<account>`. The backend's key only needs `music-sight-reading.<account>`, because the backend reaches the composer through Nexus. The composer connects to `music-composer.<account>`, by default with the same key (`temporal-credentials`).
+
+So `make temporal-setup-cloud` also makes sure that key can use the composer's namespace. A Temporal Cloud API key acts as its owner, so the script finds the key by name (`TEMPORAL_API_KEY_NAME`, e.g. `music-sight-reading-api-key`, in `k8s/local/temporal.env`) and grants its owner write access to `music-composer.<account>`:
+- **Owned by a service account:** the access is granted with `temporal cloud service-account update --namespace-access`, which changes only that namespace. It's skipped if the account already has write access, or an account role that covers every namespace.
+- **Owned by a user:** the script says which user to give the access to (in the Cloud UI, or `temporal cloud user edit`), and changes nothing.
+- **A service account limited to one namespace:** it can't be given a second one, so the script stops; use a key whose account isn't limited to one namespace, or give the composer its own key (`composer-temporal-secret.env`).
 
 ### Sign-in
 

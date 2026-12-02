@@ -6,9 +6,15 @@
 LOCAL_TEMPORAL ?= 1
 # Dev server address used by `make dev-backend`, `make dev-composer` and `make temporal-setup`.
 TEMPORAL_ADDRESS ?= localhost:7233
-# Temporal Cloud account ID (the suffix of your namespaces) and region for `make temporal-setup-cloud`.
-TEMPORAL_ACCOUNT ?=
-TEMPORAL_REGION ?=
+# Temporal Cloud settings for `make temporal-setup-cloud`. By default the account (the suffix of
+# your namespaces, e.g. a2dd6), the project and the region come from your Cloud deployment's
+# settings in the git-ignored k8s/local/temporal.env; the region is only needed to create a namespace.
+CLOUD_SETTINGS := k8s/local/temporal.env
+TEMPORAL_ACCOUNT ?= $(shell sed -n 's/^TEMPORAL_NAMESPACE=[^.]*\.//p' $(CLOUD_SETTINGS) 2>/dev/null)
+TEMPORAL_PROJECT ?= $(or $(shell sed -n 's/^TEMPORAL_PROJECT=//p' $(CLOUD_SETTINGS) 2>/dev/null),default)
+TEMPORAL_REGION ?= $(shell sed -n 's/^TEMPORAL_REGION=//p' $(CLOUD_SETTINGS) 2>/dev/null)
+# The API key the apps connect with; its owner is given access to the composer's namespace too.
+TEMPORAL_API_KEY_NAME ?= $(shell sed -n 's/^TEMPORAL_API_KEY_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null)
 
 ifeq ($(LOCAL_TEMPORAL),1)
 COMPOSE := docker compose --profile local-temporal
@@ -66,8 +72,9 @@ ps: ## Show the stack's containers
 temporal-setup: ## Create the namespaces and Nexus endpoint on a dev server or self-hosted cluster, if missing
 	scripts/setup-temporal.sh dev --address $(TEMPORAL_ADDRESS)
 
-temporal-setup-cloud: ## Same on Temporal Cloud with tcld: make temporal-setup-cloud TEMPORAL_ACCOUNT=<id> [TEMPORAL_REGION=<region>]
-	scripts/setup-temporal.sh cloud --account $(TEMPORAL_ACCOUNT) $(if $(TEMPORAL_REGION),--region $(TEMPORAL_REGION))
+temporal-setup-cloud: ## Same on Temporal Cloud (temporal cloud CLI), in TEMPORAL_PROJECT and TEMPORAL_REGION from k8s/local/temporal.env
+	scripts/setup-temporal.sh cloud --account "$(TEMPORAL_ACCOUNT)" --project "$(TEMPORAL_PROJECT)" \
+		$(if $(TEMPORAL_REGION),--region $(TEMPORAL_REGION)) $(if $(TEMPORAL_API_KEY_NAME),--api-key-name $(TEMPORAL_API_KEY_NAME))
 
 ## Hot-reload development (run each in its own terminal)
 

@@ -327,4 +327,4 @@ The keys are those of [the table of scales](#table-of-scales-used-for-each-grade
 | `TEMPORAL_*` | The composer's own Temporal connection: namespace `music-composer` (`music-composer.<account>` on Temporal Cloud). In Docker Compose, `COMPOSER_TEMPORAL_PROFILE` and `COMPOSER_TEMPORAL_*` set it apart from the backend's. |
 | `COMPOSER_NEXUS_ENDPOINT` | Read by the backend: the Nexus endpoint that reaches the composer (default `music-composer`). |
 
-`scripts/setup-temporal.sh` creates the two namespaces and the Nexus endpoint when they are missing, on a dev server or self-hosted cluster (`temporal` CLI) or on Temporal Cloud (`tcld`).
+`scripts/setup-temporal.sh` creates the two namespaces and the Nexus endpoint when they are missing, on a dev server or self-hosted cluster (`temporal` CLI) or on Temporal Cloud (the Temporal CLI's `temporal cloud` extension), where they are created in the project named by `TEMPORAL_PROJECT` (default: the account's default project).
