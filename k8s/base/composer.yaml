@@ -1,7 +1,8 @@
-# Composer: Temporal worker that writes sight-reading pieces with an AI model (PieceWorkflow).
-# It serves no ports. Temporal settings come from backend-config (shared with the backend), the
-# model from composer-config, and the provider API key from the composer-llm Secret, created by the
-# git-ignored k8s/local overlay (see the README).
+# Composer: Temporal worker that writes sight-reading pieces with an AI model (PieceWorkflow) and
+# serves them to the backend through Nexus (ComposerService). It serves no ports. It runs in its own
+# namespace: its Temporal settings and model come from composer-config, a Temporal API key from
+# temporal-credentials (or composer-temporal-credentials when it needs a different one), and the
+# AI provider's key from composer-llm; the Secrets are created by the git-ignored k8s/local overlay.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -31,11 +32,13 @@ spec:
           image: sight-reading-composer
           envFrom:
             - configMapRef:
-                name: backend-config
-            - configMapRef:
                 name: composer-config
             - secretRef:
                 name: temporal-credentials
+                optional: true
+            # Overrides TEMPORAL_API_KEY when the composer's namespace needs its own key.
+            - secretRef:
+                name: composer-temporal-credentials
                 optional: true
             # ANTHROPIC_API_KEY and/or OPENAI_API_KEY. Optional so the worker starts without it;
             # pieces then fail with a configuration error instead of retrying.

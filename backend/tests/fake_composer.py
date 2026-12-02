@@ -1,48 +1,75 @@
-"""A stand-in for the composer's PieceWorkflow (composer/), speaking its wire format.
+"""A stand-in for the composer's Nexus service (composer/), keeping its pieces in memory.
 
-Kept apart from the test modules because the workflow sandbox re-imports the module that defines
-a workflow, and the tests import the whole API.
+Tests make its pieces ready or expire them directly. It implements the backend's copy of the
+contract, so the tests also check that the backend speaks it correctly.
 """
 
-from datetime import timedelta
+import itertools
+import uuid
+from datetime import UTC, datetime, timedelta
 
-from temporalio import workflow
+from nexusrpc.handler import StartOperationContext, service_handler, sync_operation
 
-with workflow.unsafe.imports_passed_through():
-    from sight_reading.pieces import PieceInfo, PieceRequest, PieceResult
+from sight_reading.composer_service import (
+    ComposerService,
+    FindPieceInput,
+    FindPieceResult,
+    GetPieceInput,
+    GetPieceResult,
+    PieceInfo,
+    PieceRef,
+    PieceResult,
+    StartPieceInput,
+)
 
-MUSICXML = "<score-partwise/>"
+MUSICXML = "<score-partwise>" + "<!-- a long score -->" * 50 + "</score-partwise>"
 
 
-@workflow.defn(name="PieceWorkflow")
-class FakePieceWorkflow:
-    @workflow.init
-    def __init__(self, request: PieceRequest) -> None:
-        self._request = request
-        self._created_at = workflow.now()
-        self._ready = False
+@service_handler(service=ComposerService)
+class FakeComposer:
+    def __init__(self) -> None:
+        self.pieces: dict[tuple[str, str], PieceResult] = {}
+        self.started = 0
+        self._names = (f"{n:03d}" for n in itertools.count())
 
-    @workflow.run
-    async def run(self, request: PieceRequest) -> None:
-        workflow.upsert_memo({"grade": request.grade, "created_at": self._created_at.isoformat(), "status": "composing"})
-        await workflow.wait_condition(lambda: self._ready)
-        workflow.upsert_memo({"status": "ready", "title": f"Piece {request.name}"})
-        await workflow.sleep(timedelta(days=request.keep_days))
+    def finish(self, name: str) -> None:
+        piece = self._by_name(name)
+        piece.status = "ready"
+        piece.info = PieceInfo(title=f"Piece {name}", key_fifths=0, key_mode="major", time_signature="3/4", bars=8)
+        piece.musicxml = MUSICXML
 
-    @workflow.signal
-    def finish(self) -> None:
-        self._ready = True
+    def expire(self, name: str) -> None:
+        self.pieces = {key: piece for key, piece in self.pieces.items() if key[0] != name}
 
-    @workflow.query
-    def get_piece(self) -> PieceResult:
-        return PieceResult(
-            name=self._request.name,
-            grade=self._request.grade,
-            created_at=self._created_at,
-            expires_at=self._created_at + timedelta(days=self._request.keep_days),
-            status="ready" if self._ready else "composing",
-            info=PieceInfo(title=f"Piece {self._request.name}", key_fifths=0, key_mode="major", time_signature="4/4", bars=8)
-            if self._ready
-            else None,
-            musicxml=MUSICXML if self._ready else None,
+    def _by_name(self, name: str) -> PieceResult:
+        return next(piece for (n, _), piece in self.pieces.items() if n == name)
+
+    @sync_operation
+    async def find_piece(self, _ctx: StartOperationContext, input: FindPieceInput) -> FindPieceResult:
+        excluded = {(key.name, key.run_id) for key in input.exclude}
+        for (name, run_id), piece in self.pieces.items():
+            if piece.status == "ready" and piece.grade == input.grade and (name, run_id) not in excluded:
+                return FindPieceResult(
+                    piece=PieceRef(
+                        name=name, run_id=run_id, grade=piece.grade, created_at=piece.created_at,
+                        status=piece.status, title=piece.info.title if piece.info else None,
+                    )
+                )
+        return FindPieceResult()
+
+    @sync_operation
+    async def start_piece(self, _ctx: StartOperationContext, input: StartPieceInput) -> PieceRef:
+        self.started += 1
+        name, run_id, now = next(self._names), str(uuid.uuid4()), datetime.now(UTC)
+        self.pieces[(name, run_id)] = PieceResult(
+            name=name, grade=input.grade, created_at=now, expires_at=now + timedelta(days=input.keep_days),
+            status="composing",
         )
+        return PieceRef(name=name, run_id=run_id, grade=input.grade, created_at=now, status="composing")
+
+    @sync_operation
+    async def get_piece(self, _ctx: StartOperationContext, input: GetPieceInput) -> GetPieceResult:
+        piece = self.pieces.get((input.name, input.run_id))
+        if piece is not None and not input.include_musicxml:
+            piece = piece.model_copy(update={"musicxml": None})
+        return GetPieceResult(piece=piece)

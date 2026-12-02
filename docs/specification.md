@@ -244,15 +244,37 @@ The screen offers:
 
 ## How pieces are kept
 
-The user workflow keeps the pieces each user has been shown: their name, grade, when they were composed and when they were shown, newest first, up to 50. Each piece is identified by its name and the piece workflow's run ID, because a name is reused once its piece expires.
+The backend and the composer are in separate Temporal namespaces: `music-sight-reading` for the users' workflows and `music-composer` for the pieces. The backend never connects to the composer's namespace. Every request for a piece is an update to the user's workflow, `request_piece`, which calls the composer's Nexus service through the `music-composer` endpoint:
 
-A new piece is started by the user workflow as a child workflow on the composer's task queue. The child is *abandoned* rather than closed with its parent, so it keeps running for its 7 days whatever happens to the user's workflow. The pieces form a cache that every user benefits from.
+1. **Opening a piece the user already has** (from the list, or while waiting for one to be composed): `get_piece` returns its details and, once it is ready, its MusicXML.
+2. **A new piece:**
+   - if the user's latest piece is still being composed, it is returned again;
+   - otherwise `find_piece` looks for a ready piece at the user's grade that they haven't been shown, and `get_piece` fetches it;
+   - otherwise `start_piece` starts a new piece, and the client asks again every 5 seconds until it is ready.
 
-To find a piece the user hasn't seen, the backend lists the running piece workflows. Each piece keeps its grade, creation time and status (`composing` or `ready`) in its memo, so the listing alone shows which pieces are ready at which grade.
+The user's workflow keeps only an index of the pieces each user has been shown, newest first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never keeps the MusicXML in its state; the score is fetched from the composer each time and passed straight back to the client. Temporal does record each Nexus result in the calling workflow's history, so a fetched score stays in that history until the next continue-as-new.
+
+Each piece is identified by its name and its workflow's run ID, because a name is reused once its piece expires. A piece that has expired is shown as expired in the list.
+
+Pieces are started on their own, not tied to the user's workflow, so each runs its full 7 days whatever happens to that user. The pieces form a cache that every user benefits from.
 
 # Composer service
 
-The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), on its own task queue (`music-composer`), so it can be deployed and scaled apart from the backend. The backend starts pieces for users (see [Sight reading](#sight-reading)); its command-line tool can also start and fetch pieces directly.
+The composer writes short, original piano pieces for sight-reading practice. It is a separate Temporal worker (`composer/`), in its own namespace and on its own task queue (both `music-composer`), so it can be deployed and scaled apart from the backend. Its command-line tool can also start and fetch pieces directly.
+
+## Nexus service
+
+Other namespaces use the composer only through its Nexus service, `ComposerService`, behind the Nexus endpoint `music-composer`. On Temporal Cloud the endpoint accepts calls only from `music-sight-reading`. All three operations answer at once:
+
+| Operation | Input | Result |
+|---|---|---|
+| `find_piece` | a grade, and the pieces to leave out (name and run ID) | a ready piece at that grade, or none |
+| `start_piece` | a grade and `keep_days` | the new piece's name, run ID, grade and creation time; it starts as `composing` |
+| `get_piece` | a piece's name and run ID, and whether to include the MusicXML | the piece's details (as the `get_piece` query below), or none once it has expired |
+
+`start_piece` starts the piece workflow on its own, so the piece is not cancelled with the caller. A Nexus request can arrive more than once; `start_piece` returns the piece it started the first time rather than starting another.
+
+`find_piece` lists the running piece workflows once. Each piece keeps its grade, creation time and status (`composing` or `ready`) in its memo, so the listing alone shows which pieces are ready at which grade.
 
 ## Piece workflow
 
@@ -297,5 +319,8 @@ The keys are those of [the table of scales](#table-of-scales-used-for-each-grade
 |---|---|
 | `COMPOSER_MODEL` | Pydantic AI model id, `<provider>:<model>`. Default `anthropic:claude-opus-5-5`; `openai:<model>` also works. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key for the model's provider. Set it in `.env` locally, or in the `composer-llm` Secret on Kubernetes. Never commit it. |
-| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`). The backend reads it too, to start pieces where the composer listens. |
-| `TEMPORAL_*` | The Temporal connection, shared with the backend. |
+| `COMPOSER_TASK_QUEUE` | Task queue for the composer (default `music-composer`); the Nexus endpoint targets it. |
+| `TEMPORAL_*` | The composer's own Temporal connection: namespace `music-composer` (`music-composer.<account>` on Temporal Cloud). In Docker Compose, `COMPOSER_TEMPORAL_PROFILE` and `COMPOSER_TEMPORAL_*` set it apart from the backend's. |
+| `COMPOSER_NEXUS_ENDPOINT` | Read by the backend: the Nexus endpoint that reaches the composer (default `music-composer`). |
+
+`scripts/setup-temporal.sh` creates the two namespaces and the Nexus endpoint when they are missing, on a dev server or self-hosted cluster (`temporal` CLI) or on Temporal Cloud (`tcld`).

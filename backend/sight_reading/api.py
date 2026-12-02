@@ -16,7 +16,7 @@ from typing import Annotated
 from urllib.parse import quote, urlencode
 
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field
 from starlette.middleware.sessions import SessionMiddleware
@@ -35,7 +35,6 @@ from .config import Config
 from .models import (
     AbandonTestRequest,
     Answer,
-    ComposeTuneRequest,
     AnswerResult,
     ApiModel,
     HistoryResponse,
@@ -43,6 +42,7 @@ from .models import (
     LoginResult,
     PasswordAttempt,
     PasswordRegistration,
+    PieceRequest,
     PieceView,
     Settings,
     StartTestRequest,
@@ -53,15 +53,7 @@ from .models import (
     Tune,
     UserWorkflowInput,
 )
-from .pieces import (
-    COMPOSER_TASK_QUEUE,
-    PIECE_KEEP_DAYS,
-    PIECE_NAME_PATTERN,
-    PieceGone,
-    find_unseen_piece,
-    get_piece,
-    piece_view,
-)
+from .composer_service import COMPOSER_NEXUS_ENDPOINT, PIECE_NAME_PATTERN
 from .ratelimit import RateLimiter
 from .summary import summary_view
 from .temporal import (
@@ -420,6 +412,9 @@ async def get_summary(user: UserDep) -> SummaryResponse:
 
 
 # ----- sight-reading pieces -----
+#
+# Pieces live in the composer's namespace. The API never reaches it: UserWorkflow's request_piece
+# update calls the composer through Nexus and passes the MusicXML back without keeping it.
 
 # The UI offers this many of the user's previous pieces.
 RECENT_TUNES = 10
@@ -427,51 +422,29 @@ RECENT_TUNES = 10
 
 @app.get("/api/me/tunes")
 async def get_tunes(user: UserDep) -> list[Tune]:
-    """The user's most recent sight-reading pieces, newest first."""
+    """The user's most recent sight-reading pieces, newest first (no MusicXML)."""
     return (await user.query(UserWorkflow.get_tunes))[:RECENT_TUNES]
 
 
 @app.post("/api/me/tunes/new")
-async def new_tune(user: UserDep, client: ClientDep) -> PieceView:
-    """A piece the user hasn't seen, at their grade: from the shared cache if there is one, else a new one.
+async def new_tune(user: UserDep) -> PieceView:
+    """A piece at the user's grade they haven't seen: from the shared cache, or newly composed.
 
-    A new piece takes a while; it comes back with status "composing" and the UI polls
-    /api/pieces/{name} until it is ready. While one of the user's pieces is still composing, that
-    piece is returned again rather than starting another.
+    A new piece comes back with status "composing"; the UI then polls /api/me/tunes/open with its
+    name and run ID until it is ready. While one is composing, this returns that same piece.
     """
-    settings, tunes = await asyncio.gather(user.query(UserWorkflow.get_settings), user.query(UserWorkflow.get_tunes))
-    grade = settings.grade_level
+    return await user.execute_update(UserWorkflow.request_piece, PieceRequest(endpoint=COMPOSER_NEXUS_ENDPOINT))
 
-    if tunes:
-        latest = tunes[0]
-        try:
-            piece = await get_piece(client, latest.name, latest.run_id)
-        except PieceGone:
-            piece = None
-        if piece is not None and piece.status == "composing":
-            return piece_view(piece)
 
-    cached = await find_unseen_piece(client, grade, tunes)
-    if cached is not None:
-        tune = await user.execute_update(UserWorkflow.add_tune, cached)
-        try:
-            return piece_view(await get_piece(client, tune.name, tune.run_id))
-        except PieceGone:
-            pass  # Expired between the listing and now; compose a new one instead.
+class OpenTuneBody(ApiModel):
+    name: str = Field(pattern=PIECE_NAME_PATTERN)
+    run_id: str = Field(min_length=1, max_length=64)
 
-    tune = await user.execute_update(
-        UserWorkflow.compose_tune,
-        ComposeTuneRequest(grade=grade, task_queue=COMPOSER_TASK_QUEUE, keep_days=PIECE_KEEP_DAYS),
+
+@app.post("/api/me/tunes/open")
+async def open_tune(body: OpenTuneBody, user: UserDep) -> PieceView:
+    """One of the user's pieces: its status, and its MusicXML once it is ready."""
+    return await user.execute_update(
+        UserWorkflow.request_piece,
+        PieceRequest(name=body.name, run_id=body.run_id, endpoint=COMPOSER_NEXUS_ENDPOINT),
     )
-    return PieceView(name=tune.name, grade=tune.grade, status="composing", created_at=tune.created_at)
-
-
-@app.get("/api/pieces/{name}")
-async def get_piece_view(
-    _user: UserDep, client: ClientDep, name: Annotated[str, Path(pattern=PIECE_NAME_PATTERN)]
-) -> PieceView:
-    """A piece's status, and its MusicXML once it is ready. Any signed-in user may read any piece."""
-    try:
-        return piece_view(await get_piece(client, name))
-    except PieceGone:
-        raise HTTPException(404, "That piece has expired and is no longer available") from None

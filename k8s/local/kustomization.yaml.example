@@ -15,11 +15,12 @@ configMapGenerator:
     behavior: merge
     envs:
       - temporal.env
-  # To choose a different composer model, uncomment and add COMPOSER_MODEL=... to composer.env.
-  #- name: composer-config
-  #  behavior: merge
-  #  envs:
-  #    - composer.env
+  # The composer's Temporal connection (its own namespace) and model, merged over
+  # k8s/base/composer-config.env.
+  - name: composer-config
+    behavior: merge
+    envs:
+      - composer.env
 secretGenerator:
   # Sign-in: the session cookie key and the optional Google OAuth client (auth-secret.env).
   # Required: without it each backend replica signs cookies with its own random key.
@@ -30,6 +31,11 @@ secretGenerator:
   - name: composer-llm
     envs:
       - llm-secret.env
+  # Only if the composer's namespace needs a different Temporal API key from the backend's:
+  # uncomment and fill in composer-temporal-secret.env.
+  #- name: composer-temporal-credentials
+  #  envs:
+  #    - composer-temporal-secret.env
   # Temporal Cloud with an API key: uncomment and fill in temporal-secret.env.
   #- name: temporal-credentials
   #  envs:

@@ -180,32 +180,43 @@ class SummaryResponse(ApiModel):
 
 
 class Tune(ApiModel):
-    """A sight-reading piece the user has been given. The piece itself lives in the composer's
-    PieceWorkflow (piece-<name>); names are reused after a piece expires, so the workflow's run ID
-    identifies the exact piece."""
+    """A sight-reading piece the user has been given: the index entry kept in their workflow.
+
+    The piece itself, MusicXML included, stays in the composer's PieceWorkflow (piece-<name>, in
+    the music-composer namespace) and is fetched through Nexus each time it is opened. Names are
+    reused once a piece expires, so the run ID identifies the exact piece.
+    """
 
     name: str
     run_id: str
     grade: int
-    # When the piece was started (for display).
     created_at: datetime
+    status: str = "composing"  # composing, ready, failed or expired, as last seen
     title: str | None = None
-    # Set by the workflow when the tune is added to the user's list.
+    time_signature: str | None = None
+    bars: int | None = None
+    expires_at: datetime | None = None
+    # When the piece was given to the user.
     shown_at: datetime | None = None
 
 
-class ComposeTuneRequest(ApiModel):
-    grade: int = Field(ge=1, le=8)
-    task_queue: str
-    keep_days: int = Field(default=7, ge=1)
+class PieceRequest(ApiModel):
+    """Input to UserWorkflow.request_piece: a piece the user already has, or (no name) a new one."""
+
+    name: str | None = Field(default=None, pattern=r"^[a-z0-9]{3}$")
+    run_id: str | None = Field(default=None, max_length=64)
+    # Set by the API from its configuration, not by the UI: workflow code can't read it itself.
+    endpoint: str
 
 
 class PieceView(ApiModel):
-    """A piece as the UI sees it. musicxml is set once status is "ready"."""
+    """A piece as the UI sees it. musicxml is set once status is "ready"; it is never stored in the
+    user's workflow."""
 
     name: str
+    run_id: str
     grade: int
-    status: str  # composing, ready or failed
+    status: str  # composing, ready, failed or expired
     created_at: datetime
     expires_at: datetime | None = None
     title: str | None = None

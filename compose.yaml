@@ -17,6 +17,9 @@ services:
       - --ui-ip=0.0.0.0
       # Persist workflow state across restarts; the workflows are the only data store.
       - --db-filename=/home/temporal/temporal.db
+      # The backend's and the composer's namespaces, as in production.
+      - --namespace=music-sight-reading
+      - --namespace=music-composer
     ports:
       # Host ports are overridable in case another Temporal server is already running locally.
       - "${TEMPORAL_PORT:-7233}:7233" # gRPC, so a host-side worker can use this server during development
@@ -29,6 +32,19 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+
+  # Creates anything the dev server is missing (namespaces, the composer's Nexus endpoint) with
+  # scripts/setup-temporal.sh, then exits; the backend and composer wait for it.
+  temporal-setup:
+    image: temporalio/temporal:1.10.0
+    profiles: [local-temporal]
+    entrypoint: ["sh", "/scripts/setup-temporal.sh", "dev", "--address", "temporal:7233"]
+    restart: "no"
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
 
   backend:
     build: ./backend
@@ -43,8 +59,8 @@ services:
       TEMPORAL_NAMESPACE:
       TEMPORAL_API_KEY:
       TASK_QUEUE: sight-reading
-      # Where the backend starts new sight-reading pieces: must match the composer's queue.
-      COMPOSER_TASK_QUEUE: music-composer
+      # The Nexus endpoint that reaches the composer (created by scripts/setup-temporal.sh).
+      COMPOSER_NEXUS_ENDPOINT: ${COMPOSER_NEXUS_ENDPOINT:-music-composer}
       # Sign-in (see .env.example). Without SESSION_SECRET, sessions end when the backend restarts.
       SESSION_SECRET:
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
@@ -63,8 +79,8 @@ services:
     expose:
       - "8000"
     depends_on:
-      temporal:
-        condition: service_healthy
+      temporal-setup:
+        condition: service_completed_successfully
         required: false # only waited for when the local-temporal profile is enabled
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8000/api/healthz"]
@@ -79,11 +95,13 @@ services:
     image: sight-reading-composer:0.1.0
     restart: on-failure
     environment:
+      # Its own namespace (music-composer): the "composer" profile in temporal.toml, overridden for
+      # Temporal Cloud by the COMPOSER_TEMPORAL_* variables (see .env.example).
       TEMPORAL_CONFIG_FILE: /run/config/temporal.toml
-      TEMPORAL_PROFILE: ${TEMPORAL_PROFILE:-local}
-      TEMPORAL_ADDRESS:
-      TEMPORAL_NAMESPACE:
-      TEMPORAL_API_KEY:
+      TEMPORAL_PROFILE: ${COMPOSER_TEMPORAL_PROFILE:-composer}
+      COMPOSER_TEMPORAL_ADDRESS:
+      COMPOSER_TEMPORAL_NAMESPACE:
+      COMPOSER_TEMPORAL_API_KEY:
       COMPOSER_TASK_QUEUE: music-composer
       COMPOSER_MODEL:
       ANTHROPIC_API_KEY:
@@ -91,8 +109,8 @@ services:
     volumes:
       - ${TEMPORAL_CONFIG:-./temporal.toml}:/run/config/temporal.toml:ro
     depends_on:
-      temporal:
-        condition: service_healthy
+      temporal-setup:
+        condition: service_completed_successfully
         required: false # only waited for when the local-temporal profile is enabled
 
   ui:

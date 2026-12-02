@@ -3,8 +3,9 @@ import { api, ApiError, type Piece, type Tune } from '../api'
 import { PiecePlayer } from './PiecePlayer'
 import { StatusTicker } from './StatusTicker'
 
-// How often to ask whether a piece being composed is ready.
-const POLL_MS = 4000
+// How often to ask whether a piece being composed is ready. Each check goes through the user's
+// workflow to the composer, so it isn't more frequent than it needs to be.
+const POLL_MS = 5000
 
 type ReadyPiece = Piece & { musicxml: string }
 type Mode = { name: 'pick' } | { name: 'composing'; piece: Piece } | { name: 'playing'; piece: ReadyPiece }
@@ -47,6 +48,7 @@ export function SightReading({ grade, onHome, onError }: Props) {
     (piece: Piece) => {
       if (isReady(piece)) setMode({ name: 'playing', piece })
       else if (piece.status === 'composing') setMode({ name: 'composing', piece })
+      else if (piece.status === 'expired') fail(new Error('That piece has expired: pieces are kept for 7 days.'))
       else fail(new Error(`That piece couldn't be written${piece.error ? `: ${piece.error}` : '.'}`))
     },
     [fail],
@@ -65,12 +67,12 @@ export function SightReading({ grade, onHome, onError }: Props) {
   }
 
   // While composing, poll until the piece is ready or has failed.
-  const composing = mode.name === 'composing' ? mode.piece.name : null
+  const composing = mode.name === 'composing' ? mode.piece : null
   useEffect(() => {
     if (composing === null) return
     let cancelled = false
     const timer = setInterval(() => {
-      api.piece(composing).then(
+      api.openTune(composing).then(
         (piece) => !cancelled && piece.status !== 'composing' && show(piece),
         (e) => !cancelled && fail(e),
       )
@@ -129,10 +131,17 @@ export function SightReading({ grade, onHome, onError }: Props) {
           <ul className="tune-list">
             {tunes.map((tune) => (
               <li key={`${tune.name}-${tune.runId}`}>
-                <button type="button" className="tune" disabled={busy} onClick={() => open(() => api.piece(tune.name))}>
-                  <span className="tune-title">{tune.title ?? 'New piece'}</span>
+                <button
+                  type="button"
+                  className="tune"
+                  disabled={busy || tune.status === 'expired'}
+                  onClick={() => open(() => api.openTune(tune))}
+                >
+                  <span className="tune-title">{tune.title ?? (tune.status === 'composing' ? 'Being composed' : 'Untitled')}</span>
                   <span className="muted small">
-                    Grade {tune.grade} · {shownOn(tune)}
+                    {[`Grade ${tune.grade}`, tune.timeSignature, shownOn(tune), tune.status === 'expired' && 'expired']
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </button>
               </li>

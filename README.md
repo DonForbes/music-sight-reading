@@ -26,7 +26,9 @@ docker compose --profile local-temporal up -d --build --wait
 ```
 
 - App: <http://localhost:8080>
-- Temporal Web UI: <http://localhost:8233> (each user is a workflow called `sight-reading-<username>`, or `sight-reading-google@<hash of the email>` for Google accounts)
+- Temporal Web UI: <http://localhost:8233>. Each user is a workflow called `sight-reading-<username>` (or `sight-reading-google@<hash of the email>` for Google accounts) in the `music-sight-reading` namespace; each piece is a workflow called `piece-<name>` in `music-composer`.
+
+The dev server starts with both namespaces, as in production, and the one-shot `temporal-setup` service then creates the composer's Nexus endpoint (see [Namespaces and Nexus](#namespaces-and-nexus)).
 
 If a port is already in use (for example by another local Temporal server), override the host ports:
 
@@ -45,6 +47,8 @@ namespace = "<namespace>.<account>"
 api_key = "<api key>"
 ```
 
+The composer connects to its own namespace. Give it a profile too (`COMPOSER_TEMPORAL_PROFILE`, default `composer`), or set `COMPOSER_TEMPORAL_ADDRESS`, `COMPOSER_TEMPORAL_NAMESPACE` and `COMPOSER_TEMPORAL_API_KEY` in `.env` (see `.env.example`).
+
 Then start the stack without the dev server, pointing at that file and profile (or set them in a `.env` file; copy `.env.example`):
 
 ```bash
@@ -54,6 +58,25 @@ TEMPORAL_CONFIG=~/.config/temporalio/temporal.toml TEMPORAL_PROFILE=cloud docker
 For mTLS, use `[profile.<name>.tls]` with `client_cert_data` / `client_key_data`. The file is mounted into the container, so cert file paths would have to exist there.
 
 `docker compose down` keeps the data; `docker compose down -v` wipes it.
+
+### Namespaces and Nexus
+
+The app uses two namespaces and one Nexus endpoint, the same locally and in production:
+
+| Name | What it is |
+| --- | --- |
+| `music-sight-reading` namespace | The backend: one `UserWorkflow` per user. |
+| `music-composer` namespace | The composer: one `PieceWorkflow` per piece. |
+| `music-composer` Nexus endpoint | Routes to the `music-composer` task queue in `music-composer`. On Temporal Cloud only `music-sight-reading` may call it. |
+
+`scripts/setup-temporal.sh` creates whichever of these is missing and leaves the rest alone:
+
+```bash
+make temporal-setup                                   # a dev server or self-hosted cluster (temporal CLI), TEMPORAL_ADDRESS=localhost:7233
+make temporal-setup-cloud TEMPORAL_ACCOUNT=<account>  # Temporal Cloud (tcld; sign in with `tcld login`); add TEMPORAL_REGION=<region> if a namespace must be created
+```
+
+On Temporal Cloud the namespaces are `music-sight-reading.<account>` and `music-composer.<account>`. The composer's API key must be allowed to use `music-composer.<account>`. The backend's key only needs `music-sight-reading.<account>`, because the backend reaches the composer through Nexus.
 
 ### Sign-in
 
@@ -93,8 +116,8 @@ pnpm dev
 ### Tests
 
 ```bash
-cd backend && uv run pytest     # note picking, summaries, workflow and tune tests (time-skipping test server, a local dev server for listings, replay check)
-cd composer && uv run pytest    # MusicXML checks, the agent, and the durable piece workflow against a scripted model
+cd backend && uv run pytest     # note picking, summaries, workflow tests, and pieces through Nexus against a fake composer (local dev server)
+cd composer && uv run pytest    # MusicXML checks, the agent, the durable piece workflow and the Nexus service (scripted model)
 cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-detection tests (vitest)
 ```
 
@@ -137,14 +160,19 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
    - To offer Google sign-in, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` there, and optionally `GOOGLE_ALLOWED_EMAILS`.
    - The public URL (`PUBLIC_BASE_URL`), the HTTPS-only cookie and the rate limit are in `k8s/base/backend-config.env`. Override them in `temporal.env`.
 
-   **Composer.** Put the API key for the composer's model provider in `k8s/local/llm-secret.env` (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). It becomes the `composer-llm` Secret. The model is `COMPOSER_MODEL` in `k8s/base/composer-config.env`; to change it, uncomment the `composer-config` merge in `k8s/local/kustomization.yaml` and set it in `k8s/local/composer.env`. An overlay created before the composer existed needs the `composer-llm` `secretGenerator` entry from `k8s/local/kustomization.yaml.example` added by hand.
+   **Composer.** The composer runs in its own namespace, so it has its own Temporal settings:
+   - `k8s/local/composer.env` (template `composer.env.example`) sets its `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE`, for example `music-composer.<account>.tmprl.cloud:7233` and `music-composer.<account>`, and optionally `COMPOSER_MODEL`. These are merged into the `composer-config` ConfigMap.
+   - It uses the API key in `temporal-secret.env` too. If that key can't use the composer's namespace, put another in `composer-temporal-secret.env` and uncomment the `composer-temporal-credentials` generator.
+   - Put the AI provider's key in `k8s/local/llm-secret.env` (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`). It becomes the `composer-llm` Secret.
+   - The backend calls the composer through the Nexus endpoint named by `COMPOSER_NEXUS_ENDPOINT` in `backend-config.env` (default `music-composer`). Create the namespace and endpoint first, with `make temporal-setup-cloud` or `make temporal-setup` (see [Namespaces and Nexus](#namespaces-and-nexus)).
+   - An overlay created before these changes needs the `composer-config` merge and the `composer-llm` generator from `k8s/local/kustomization.yaml.example` added by hand, and a `k8s/local/composer.env`.
 
    Check what will be deployed with `kubectl kustomize k8s/local`. Before committing, `git status` should show nothing under `k8s/local/` except `*.example` files.
 4. Change the Ingress hosts in `k8s/base/ingress.yaml` and `PUBLIC_BASE_URL` in `k8s/base/backend-config.env` (default `sight-reading.donaldforbes.com`, with a Let's Encrypt certificate from the `letsencrypt-http01` Issuer in `k8s/base/issuer.yaml`), then apply:
    ```bash
    make k8s-apply   # kubectl apply -k k8s/local
    ```
-   The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `temporal-credentials-*`, `temporal-tls-*` and `sight-reading-auth-*` objects when you like.
+   The generated ConfigMap and Secrets have content-hash name suffixes. When you change a setting or rotate a credential and apply again, the backend rolls out with the new values. Each change leaves the previous copies behind in the cluster; delete old `backend-config-*`, `composer-config-*`, `temporal-credentials-*`, `temporal-tls-*` and `sight-reading-auth-*` objects when you like.
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 
@@ -152,14 +180,24 @@ The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and
 
 **Play: Sight Reading** on the home screen offers the user's last 10 pieces or a new one at their grade (`gradeLevel` in Settings).
 
-- **A new piece.** The API first lists the running `PieceWorkflow`s. Each one's memo holds its grade, creation time and status, so one listing finds the ready pieces at the user's grade without querying each workflow, and without custom search attributes. It gives the user one they haven't seen. If there isn't one, `compose_tune` starts a new piece, which then joins the shared cache for other users. While one of the user's pieces is still composing, asking again returns that piece rather than starting another AI run.
-- **While a piece is composed,** the UI polls `/api/pieces/{name}` every 4 seconds and scrolls a line of "working" phrases along the bottom of the screen.
+- **Through Nexus only.** The backend never connects to the composer's namespace. Every request goes through the user's workflow: its `request_piece` update calls the composer's Nexus service (`ComposerService`, behind the `music-composer` endpoint).
+- **A new piece.**
+  1. If one of the user's pieces is still being composed, that piece is returned again, so repeated taps don't start extra AI runs.
+  2. Otherwise `find_piece` looks for a ready piece at the user's grade that they haven't seen. Each `PieceWorkflow` keeps its grade, creation time and status in its memo, so the composer finds it with one workflow listing, without custom search attributes.
+  3. Otherwise `start_piece` starts a new one, which then joins the shared cache for other users.
+- **Opening a piece.** `request_piece` with the piece's name and run ID calls `get_piece`, which returns the MusicXML once the piece is ready. The user's workflow keeps only an index entry for each piece (name, run ID, grade, title, time signature, bars, dates and status), never the MusicXML. However, Temporal records every Nexus result in the calling workflow's history, so each fetched score is in that user's history until the next continue-as-new.
+- **While a piece is composed,** the UI calls `request_piece` for it every 5 seconds and scrolls a line of "working" phrases along the bottom of the screen.
 - **Playing.** The piece fills the screen, laid out for a phone held upright, with the screen kept on (Screen Wake Lock). The app asks for a portrait lock where the browser allows one. The player gets 30 seconds to look through it, then the screen flashes, and the music stays up until they tap **Finished**.
 - **Engraving.** [Verovio](https://www.verovio.org) (LGPL-3.0) draws the MusicXML as SVG at the screen's width. Its WebAssembly build is about 8 MB, so it is loaded only when a piece is first shown, and the service worker caches it then rather than at install.
 
 ## Composer
 
-`composer/` is a separate Temporal worker, on its own task queue (`music-composer`), that writes original piano sight-reading pieces for a grade. The backend starts pieces for users (see [Sight reading](#sight-reading)); the command-line tool can also start and fetch them directly. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
+`composer/` is a separate Temporal worker, in its own namespace and on its own task queue (both `music-composer`), that writes original piano sight-reading pieces for a grade. It serves them through a Nexus service, `ComposerService`, with three synchronous operations:
+- `find_piece`: a ready piece at a grade, other than the ones listed;
+- `start_piece`: starts a new piece and returns its name and run ID at once;
+- `get_piece`: a piece's details, with its MusicXML when asked.
+
+`start_piece` starts the `PieceWorkflow` on its own, not as a workflow-run operation, so the piece lives its full `keep_days` whatever happens to the caller. It is idempotent: a repeated Nexus request finds the piece it started the first time. The backend keeps its own copy of the contract in `backend/sight_reading/composer_service.py`. See [Sight reading](#sight-reading) for how the backend uses it. The command-line tool can also start and fetch pieces directly, in the composer's namespace. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
 
 - **One workflow per piece.** `PieceWorkflow` has the ID `piece-<name>`. The name is three lower-case letters or digits that identify the piece. Its input is the grade (1–8, the ABRSM piano grades the app uses), the name and `keep_days` (default 7). It records when it was created, composes the piece, then keeps it for `keep_days` and completes.
 - **Query `get_piece`.** It returns the name, grade, creation and expiry times, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, and the MusicXML once the piece is ready. Temporal can still answer the query after the workflow has finished, for as long as the namespace keeps its history.
@@ -197,14 +235,14 @@ The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user'
 | `POST /api/me/tests/{testId}/abandon`          | update `abandon_test`                                                                |
 | `GET /api/me/history`                          | query `get_history`                                                                  |
 | `GET /api/me/tunes`                            | query `get_tunes` (the latest 10 sight-reading pieces)                               |
-| `POST /api/me/tunes/new`                       | lists ready `PieceWorkflow`s; then update `add_tune`, or update `compose_tune` (starts a child piece) |
-| `GET /api/pieces/{name}`                       | query `get_piece` on `piece-<name>` (the composer's workflow)                         |
+| `POST /api/me/tunes/new`                       | update `request_piece`, which calls the composer's Nexus operations `find_piece` or `start_piece`, then `get_piece` |
+| `POST /api/me/tunes/open` `{name, runId}`      | update `request_piece`, which calls the composer's Nexus operation `get_piece` (returns the MusicXML once ready) |
 | `GET /api/healthz`                             | liveness: the worker is running                                                      |
 
 Other status codes:
 
 - `404`: the user's workflow has closed because history retention expired. The session is cleared and the UI returns to the sign-in screen.
-- `404` from `/api/pieces/{name}`: the piece has expired. The session is kept.
+- A piece that has expired comes back with status `expired`; opening a piece the user was never given is a `409`.
 - `409`: the workflow's validator rejected an update, for example an answer sent out of order.
 - Password sign-in can also return:
   - `401`: wrong password
@@ -225,7 +263,7 @@ Other status codes:
 - **Timers.** The main loop waits on one deadline:
   - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
   - Between tests, the deadline is the history-retention period. Every update resets it. If it expires, the workflow completes.
-- **Sight-reading pieces.** The user's workflow keeps the pieces they have been given (`tunes`, newest first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. `add_tune` records a piece from the shared cache. `compose_tune` starts a new `PieceWorkflow` as a child on the composer's task queue with `ParentClosePolicy.ABANDON`, so the piece keeps running, and stays available to other users, after the user's workflow closes. See [Sight reading](#sight-reading).
+- **Sight-reading pieces.** The user's workflow keeps an index of the pieces they have been given (`tunes`, newest first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. The pieces themselves live in the `music-composer` namespace. The `request_piece` update reaches them only through Nexus, and passes their MusicXML back to the caller without storing it. See [Sight reading](#sight-reading).
 - **Continue-as-new.** When Temporal suggests it, individual tests are rolled up into daily totals, and into weekly totals once the history nears 2 MB. Raw counts are kept so averages stay exact. Settings, history and any test in progress carry over to the new run.
 
 ## How I've read the gaps in the spec

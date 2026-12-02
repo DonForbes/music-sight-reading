@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 # Lower-case letters and digits, so names are easy to read out and type.
 PIECE_NAME_PATTERN = r"^[a-z0-9]{3}$"
+PIECE_NAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 PieceName = Annotated[str, Field(pattern=PIECE_NAME_PATTERN)]
 Grade = Annotated[int, Field(ge=1, le=8)]
 
@@ -75,3 +76,47 @@ class PieceResult(BaseModel):
     musicxml: str | None = None
     model: str | None = None
     error: str | None = None
+
+
+# ----- the Nexus service's operation types (see nexus_service.py) -----
+
+
+class PieceKey(BaseModel):
+    """Identifies one piece exactly: names are reused once a piece expires, run IDs never are."""
+
+    name: str
+    run_id: str
+
+
+class PieceRef(PieceKey):
+    """A piece's index entry: enough for a caller to list it and to fetch it again later."""
+
+    grade: int
+    created_at: datetime
+    status: PieceStatus
+    title: str | None = None
+
+
+class FindPieceInput(BaseModel):
+    grade: Grade
+    # Pieces the caller has already seen.
+    exclude: list[PieceKey] = []
+
+
+class FindPieceResult(BaseModel):
+    piece: PieceRef | None = None
+
+
+class StartPieceInput(BaseModel):
+    grade: Grade
+    keep_days: int = Field(default=7, ge=1)
+
+
+class GetPieceInput(PieceKey):
+    # The MusicXML is tens of kilobytes; leave it out when only the status is wanted.
+    include_musicxml: bool = True
+
+
+class GetPieceResult(BaseModel):
+    # None once the piece has expired and Temporal has removed its workflow.
+    piece: PieceResult | None = None

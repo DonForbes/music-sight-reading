@@ -1,0 +1,339 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Music Sight Reading – Architecture",
+    "output": "docs/architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "Student's browser",
+      "sublabel": "React UI · mobile/desktop",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "ingress",
+      "type": "cloud",
+      "label": "Traefik Ingress",
+      "sublabel": "nginx proxy in Compose",
+      "pos": [
+        270,
+        60
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "UI container",
+      "sublabel": "nginx + React (Verovio)",
+      "pos": [
+        270,
+        240
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "REST API",
+      "sublabel": "FastAPI :8000",
+      "pos": [
+        510,
+        60
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Temporal worker",
+      "sublabel": "same process as API",
+      "pos": [
+        510,
+        240
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "userwf",
+      "type": "database",
+      "label": "UserWorkflow",
+      "sublabel": "1 per user · no database",
+      "pos": [
+        510,
+        400
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "ns music-sight-reading"
+    },
+    {
+      "id": "temporal",
+      "type": "messagebus",
+      "label": "Temporal Server",
+      "sublabel": "dev server or Cloud",
+      "pos": [
+        820,
+        60
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "durable event history"
+    },
+    {
+      "id": "cli",
+      "type": "external",
+      "label": "Composer CLI",
+      "sublabel": "start · get_piece",
+      "pos": [
+        1100,
+        60
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "nexus",
+      "type": "messagebus",
+      "label": "Nexus endpoint",
+      "sublabel": "music-composer",
+      "pos": [
+        820,
+        240
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "ComposerService"
+    },
+    {
+      "id": "composer",
+      "type": "backend",
+      "label": "Composer worker",
+      "sublabel": "Pydantic AI · Python",
+      "pos": [
+        820,
+        400
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "queue music-composer"
+    },
+    {
+      "id": "piecewf",
+      "type": "database",
+      "label": "PieceWorkflow",
+      "sublabel": "1 per piece · piece-<name>",
+      "pos": [
+        820,
+        560
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "ns music-composer"
+    },
+    {
+      "id": "llm",
+      "type": "external",
+      "label": "LLM provider",
+      "sublabel": "Claude or OpenAI",
+      "pos": [
+        1100,
+        400
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "tag": "COMPOSER_MODEL"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Backend container (Python)",
+      "wraps": [
+        "api",
+        "worker",
+        "userwf"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Composer container (Python)",
+      "wraps": [
+        "composer",
+        "piecewf"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "browse",
+      "from": "browser",
+      "to": "ingress",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "static",
+      "from": "ingress",
+      "to": "ui",
+      "label": "/ static files"
+    },
+    {
+      "id": "rest",
+      "from": "ingress",
+      "to": "api",
+      "label": "/api REST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "client-calls",
+      "from": "api",
+      "to": "temporal",
+      "label": "updates / queries / list",
+      "variant": "emphasis"
+    },
+    {
+      "id": "poll",
+      "from": "temporal",
+      "to": "worker",
+      "label": "queue sight-reading",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "hosts",
+      "from": "worker",
+      "to": "userwf",
+      "label": "executes"
+    },
+    {
+      "id": "cli-calls",
+      "from": "cli",
+      "to": "temporal",
+      "label": "start / query"
+    },
+    {
+      "id": "composer-hosts",
+      "from": "composer",
+      "to": "piecewf",
+      "label": "runs agent loop"
+    },
+    {
+      "id": "model-calls",
+      "from": "composer",
+      "to": "llm",
+      "label": "model calls",
+      "variant": "security"
+    },
+    {
+      "id": "routes",
+      "from": "temporal",
+      "to": "nexus",
+      "label": "hosts",
+      "variant": "default"
+    },
+    {
+      "id": "nexus-calls",
+      "from": "userwf",
+      "to": "nexus",
+      "label": "request_piece: Nexus ops",
+      "variant": "emphasis"
+    },
+    {
+      "id": "nexus-queue",
+      "from": "nexus",
+      "to": "composer",
+      "label": "queue music-composer",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "REST → workflow",
+      "items": [
+        "POST /api/login: update-with-start (USE_EXISTING), id sight-reading-<name>",
+        "start_test, submit_answer, abandon_test, update_settings: workflow updates",
+        "get_history, get_settings: queries",
+        "POST /api/me/tunes/new and /open: update request_piece, which calls the composer through Nexus"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Inside UserWorkflow",
+      "items": [
+        "Notes picked with workflow.random() so replays are deterministic",
+        "One timer: question time-out during a test, else history retention",
+        "Retention expiry with no test running completes the workflow"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Long-lived history",
+      "items": [
+        "Continue-as-new when Temporal suggests it",
+        "Tests rolled up to daily, then weekly if near 2 MB",
+        "Settings and any active test carried into the new run"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Composer and sight reading",
+      "items": [
+        "Two namespaces: music-sight-reading (users) and music-composer (pieces)",
+        "ComposerService (Nexus): find_piece, start_piece, get_piece, all synchronous",
+        "UserWorkflow keeps an index of each user's pieces, never the MusicXML",
+        "start_piece starts PieceWorkflow on its own: pieces outlive users and form a shared cache",
+        "scripts/setup-temporal.sh creates the namespaces and endpoint (dev server or Cloud)"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Deployment",
+      "items": [
+        "Compose: Temporal dev server with SQLite volume, UI nginx proxies /api",
+        "Kubernetes: Traefik Ingress routes / and /api; Temporal is external",
+        "Composer runs as its own container and Deployment"
+      ]
+    }
+  ]
+}

@@ -8,7 +8,6 @@ import argparse
 import asyncio
 import json
 import secrets
-import string
 import sys
 from pathlib import Path
 
@@ -16,15 +15,13 @@ from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from . import config
-from .models import PieceRequest, PieceResult, PieceStatus, workflow_id_for
+from .models import PIECE_NAME_ALPHABET, PieceRequest, PieceResult, PieceStatus, workflow_id_for
 from .temporal import connect
 from .workflows import PieceWorkflow
 
-NAME_ALPHABET = string.ascii_lowercase + string.digits
-
 
 def random_name() -> str:
-    return "".join(secrets.choice(NAME_ALPHABET) for _ in range(3))
+    return "".join(secrets.choice(PIECE_NAME_ALPHABET) for _ in range(3))
 
 
 async def start(client: Client, grade: int, name: str | None, keep_days: int) -> str:
