@@ -49,7 +49,12 @@ async def test_start_get_and_find_through_nexus(client: Client, monkeypatch: pyt
     endpoint = f"composer-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("COMPOSER_TASK_QUEUE", composer_queue)
     test_workflow.calls.clear()
-    monkeypatch.setattr(test_workflow, "script", lambda brief, call: matching_score(brief))
+    # A new title only if Nexus passed on the first piece's as one to avoid.
+    monkeypatch.setattr(
+        test_workflow,
+        "script",
+        lambda brief, call: matching_score(brief, title="Evening Song" if "- Morning Walk" in brief else "Morning Walk"),
+    )
     await create_endpoint(client, endpoint, composer_queue)
 
     async with (
@@ -65,6 +70,12 @@ async def test_start_get_and_find_through_nexus(client: Client, monkeypatch: pyt
             if report.found_when_not_excluded is not None:
                 break
             await asyncio.sleep(1)
+
+        # A second piece: start_piece passes the first one's title on, to be avoided.
+        second = await client.execute_workflow(
+            NexusCallerWorkflow.run, endpoint, id=f"caller-{uuid.uuid4()}", task_queue=caller_queue
+        )
+    assert second.ready_title == "Evening Song"
 
     assert report is not None
     assert report.started_status == "composing"

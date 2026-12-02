@@ -55,6 +55,16 @@ async def test_wrong_key_is_sent_back_to_the_model():
     assert "must be in C (+0 fifths)" in feedback(seen[1])
 
 
+async def test_a_taken_title_is_sent_back_to_the_model():
+    model, seen = scripted_model(grade_one_score(title="Morning Walk"), grade_one_score(title="Evening Song"))
+    request = REQUEST.model_copy(update={"avoid_titles": ["MORNING WALK", "Rainy Day"]})
+
+    result = await build_agent(model).run(grade_brief(request), deps=request)
+
+    assert "<work-title>Evening Song</work-title>" in result.output
+    assert 'The title "Morning Walk" is already taken' in feedback(seen[1])
+
+
 async def test_gives_up_after_the_output_retries():
     model, seen = scripted_model("not music")
     with pytest.raises(UnexpectedModelBehavior):
@@ -68,3 +78,13 @@ def test_brief_includes_earlier_grades_and_the_request():
     assert "(grade 1) Each hand stays in one five-finger position" in brief
     assert "(grade 3) Pairs of semiquavers" in brief
     assert "(grade 4)" not in brief
+
+
+def test_brief_gives_the_theme_and_the_titles_to_avoid():
+    brief = grade_brief(
+        REQUEST.model_copy(update={"theme": "a march for toy soldiers", "avoid_titles": ["Lantern Waltz", "Winter Lantern"]})
+    )
+    assert "Theme: a march for toy soldiers. Let the title and the character of the music" in brief
+    assert "doesn't reuse their main words or images:\n- Lantern Waltz\n- Winter Lantern" in brief
+    # Without either, the brief doesn't mention them.
+    assert "Theme" not in grade_brief(REQUEST) and "already taken" not in grade_brief(REQUEST)

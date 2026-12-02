@@ -43,8 +43,10 @@ def score(measures: list[str], title: str = "Morning Walk") -> str:
         """)
 
 
-def grade_one_score(bars: int = 4, **attrs) -> str:
-    return score([measure(n, four_four_bar(), attributes(**attrs) if n == 1 else "") for n in range(1, bars + 1)])
+def grade_one_score(bars: int = 4, title: str = "Morning Walk", **attrs) -> str:
+    return score(
+        [measure(n, four_four_bar(), attributes(**attrs) if n == 1 else "") for n in range(1, bars + 1)], title=title
+    )
 
 
 def simple_score(bars: int = 4, fifths: int = 0, mode: str = "major", beats: int = 4, title: str = "Morning Walk") -> str:

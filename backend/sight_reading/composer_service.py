@@ -4,7 +4,8 @@ The composer (composer/, its own namespace music-composer) writes sight-reading 
 never connects to that namespace: UserWorkflow calls these operations through the Nexus endpoint
 named by COMPOSER_NEXUS_ENDPOINT. This is the backend's copy of the contract in
 composer/composer/nexus_service.py and composer/composer/models.py; the service name, operation
-names and field names (plain snake_case JSON) must stay the same in both.
+names and field names (plain snake_case JSON) must stay the same in both. The full API, with what
+each operation does, is the endpoint's description: composer/nexus-endpoint.md.
 """
 
 import os

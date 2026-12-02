@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VerovioToolkit } from 'verovio/esm'
-import { useElementWidth } from '../useElementWidth'
+import { type Box, engrave } from '../score/engrave'
 
 // Verovio (LGPL-3.0, https://www.verovio.org) engraves the MusicXML. Its WebAssembly build is
 // several megabytes, so it is loaded the first time a score is shown, and only once.
@@ -13,55 +13,49 @@ function loadToolkit(): Promise<VerovioToolkit> {
   return toolkit
 }
 
-/** Verovio's scale in percent: smaller on a phone so a few bars fit on each line. */
-function scaleFor(width: number): number {
-  return width < 500 ? 30 : 40
-}
-
-function render(engraver: VerovioToolkit, musicxml: string, width: number): string {
-  const scale = scaleFor(width)
-  engraver.setOptions({
-    scale,
-    // Verovio's page units are scaled, so this makes the page exactly as wide as the element.
-    pageWidth: Math.round((width * 100) / scale),
-    // One tall page that grows to fit, so the whole piece scrolls as a single score.
-    pageHeight: 60000,
-    adjustPageHeight: true,
-    breaks: 'auto',
-    pageMarginLeft: 30,
-    pageMarginRight: 30,
-    pageMarginTop: 30,
-    pageMarginBottom: 30,
-    header: 'auto',
-    footer: 'none',
-    svgViewBox: true,
-  })
-  if (!engraver.loadData(musicxml)) throw new Error('The music could not be read.')
-  const pages: string[] = []
-  for (let page = 1; page <= engraver.getPageCount(); page++) pages.push(engraver.renderToSVG(page))
-  return pages.join('')
+/** The size of an element's content box, in whole pixels; it changes only when the size really does. */
+function useContentBox<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [box, setBox] = useState<Box | null>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      const width = Math.round(entry.contentRect.width)
+      const height = Math.round(entry.contentRect.height)
+      setBox((last) => (last && last.width === width && last.height === height ? last : { width, height }))
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, box] as const
 }
 
 interface Props {
   musicxml: string
 }
 
-/** Draws a MusicXML score across the full width of its container, re-laid out when that changes. */
+/**
+ * Draws a MusicXML score filling the width of its container: on one line, or on two when it is
+ * longer than four bars, each line reaching across the full width with narrow side margins. It is
+ * laid out again for the container's size, so it fills the screen whichever way the phone is held.
+ */
 export function ScoreView({ musicxml }: Props) {
-  const [ref, width] = useElementWidth<HTMLDivElement>()
+  const [ref, box] = useContentBox<HTMLDivElement>()
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (width === 0) return
+    if (box === null || box.width === 0) return
     let cancelled = false
     loadToolkit()
-      .then((engraver) => !cancelled && setSvg(render(engraver, musicxml, width)))
+      .then((engraver) => !cancelled && setSvg(engrave(engraver, musicxml, box)))
       .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : 'The music could not be drawn.'))
     return () => {
       cancelled = true
     }
-  }, [musicxml, width])
+  }, [musicxml, box])
 
   return (
     <div ref={ref} className="score paper">

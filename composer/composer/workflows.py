@@ -13,6 +13,7 @@ with workflow.unsafe.imports_passed_through():
 
     from .agent import composer_agent, grade_brief
     from .grades import GRADE_SPECS, keys_for
+    from .themes import THEMES
     from .models import ComposedPiece, ComposeRequest, PieceRequest, PieceResult, PieceStatus
     from .musicxml import validate_musicxml
 
@@ -55,6 +56,8 @@ class PieceWorkflow(PydanticAIWorkflow):
             key_fifths=key.fifths,
             key_mode=key.mode,
             time_signature=rng.choice(GRADE_SPECS[request.grade].time_signatures),
+            theme=rng.choice(THEMES),
+            avoid_titles=request.avoid_titles,
         )
         try:
             self._piece = await self._compose(compose)

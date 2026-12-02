@@ -87,6 +87,7 @@ export function SightReading({ grade, onHome, onError }: Props) {
     return (
       <PiecePlayer
         piece={mode.piece}
+        onHome={onHome}
         onFinished={() => {
           setMode({ name: 'pick' })
           loadTunes()

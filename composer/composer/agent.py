@@ -38,7 +38,8 @@ that suit the grade.
 - Mark a tempo (e.g. Andante, Moderato, Allegretto) and the dynamics and articulation the grade allows.
 
 MusicXML requirements (MusicXML 4.0, score-partwise):
-- Include a <work><work-title> with a short, evocative title, and an <identification> with \
+- Include a <work><work-title> with a short, evocative title drawn from the theme you are given, and \
+an <identification> with \
 <creator type="composer">Sight Reading</creator>.
 - Exactly one <part> named "Piano" on two staves. Bar 1's <attributes> must set <divisions>, \
 <key> (with <fifths> and <mode>), <time>, <staves>2</staves>, a G clef on line 2 for staff 1 and an \
@@ -89,6 +90,21 @@ def grade_brief(request: ComposeRequest) -> str:
         f"Compose a grade {request.grade} piece in {request.key_name} "
         f"({request.key_mode}, {request.key_fifths:+d} fifths) in {request.time_signature} time, {bars} bars long.",
         "",
+    ]
+    if request.theme:
+        lines += [
+            f"Theme: {request.theme}. Let the title and the character of the music (tempo, mood, articulation) "
+            "come from it.",
+            "",
+        ]
+    if request.avoid_titles:
+        lines += [
+            "These titles are already taken by other pieces. Choose a title that is not one of them and that "
+            "doesn't reuse their main words or images:",
+            *(f"- {title}" for title in request.avoid_titles),
+            "",
+        ]
+    lines += [
         "Allowed at this grade, in addition to everything from earlier grades:",
     ]
     for grade in range(1, request.grade + 1):
@@ -126,6 +142,9 @@ def build_agent(model: Model | str) -> Agent[ComposeRequest, str]:
             info = validate_musicxml(xml, ctx.deps.grade)
         except ValueError as err:
             raise ModelRetry(str(err)) from err
+        taken = {title.strip().casefold() for title in ctx.deps.avoid_titles}
+        if info.title.strip().casefold() in taken:
+            raise ModelRetry(f'The title "{info.title}" is already taken by another piece: give this one a new title.')
         if (info.key_fifths, info.time_signature) != (ctx.deps.key_fifths, ctx.deps.time_signature):
             raise ModelRetry(
                 f"The piece must be in {ctx.deps.key_name} ({ctx.deps.key_fifths:+d} fifths) and "

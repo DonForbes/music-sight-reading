@@ -42,6 +42,8 @@ services:
     restart: "no"
     volumes:
       - ./scripts:/scripts:ro
+      # The endpoint's description, read by the script from ../composer/ next to itself.
+      - ./composer/nexus-endpoint.md:/composer/nexus-endpoint.md:ro
     depends_on:
       temporal:
         condition: service_healthy

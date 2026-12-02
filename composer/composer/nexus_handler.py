@@ -14,6 +14,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 
 from . import config
+from .catalogue import recent_titles
 from .models import (
     PIECE_NAME_ALPHABET,
     FindPieceInput,
@@ -72,13 +73,15 @@ class ComposerServiceHandler:
         it started the first time instead of starting another.
         """
         client = nexus.client()
+        # Recent titles, so the new piece gets a title of its own.
+        avoid_titles = await recent_titles(client)
         names = random.Random(ctx.request_id)
         for _ in range(NAME_ATTEMPTS):
             name = "".join(names.choice(PIECE_NAME_ALPHABET) for _ in range(3))
             try:
                 handle = await client.start_workflow(
                     PieceWorkflow.run,
-                    PieceRequest(grade=input.grade, name=name, keep_days=input.keep_days),
+                    PieceRequest(grade=input.grade, name=name, keep_days=input.keep_days, avoid_titles=avoid_titles),
                     id=workflow_id_for(name),
                     task_queue=config.task_queue(),
                     memo={"request_id": ctx.request_id},

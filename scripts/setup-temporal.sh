@@ -7,6 +7,9 @@
 #   Nexus endpoint music-composer -> task queue music-composer in music-composer, callable from
 #                                    music-sight-reading
 #
+# The endpoint's description, the full API of the composer's Nexus service as shown in the
+# Temporal UI, comes from composer/nexus-endpoint.md; running the script again refreshes it.
+#
 # Usage:
 #   scripts/setup-temporal.sh dev   [--address localhost:7233]
 #       A dev server or self-hosted cluster, with the temporal CLI.
@@ -23,10 +26,13 @@ COMPOSER_NAMESPACE=${COMPOSER_NAMESPACE:-music-composer}
 ENDPOINT=${COMPOSER_NEXUS_ENDPOINT:-music-composer}
 TASK_QUEUE=${COMPOSER_TASK_QUEUE:-music-composer}
 RETENTION_DAYS=${RETENTION_DAYS:-30}
-DESCRIPTION="Sight-reading pieces composed by the music-composer worker (ComposerService: find_piece, start_piece, get_piece)."
+# The endpoint's description, shown in the Temporal UI: the full API of the composer's Nexus service.
+# It lives with the composer's code; the Compose setup container mounts it at the same relative path.
+DESCRIPTION_FILE=${COMPOSER_ENDPOINT_DESCRIPTION:-$(dirname "$0")/../composer/nexus-endpoint.md}
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  # The comment block at the top of this file, whatever its length.
+  sed -n '2,/^set -eu$/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -55,10 +61,13 @@ setup_dev() {
   # A dev server or self-hosted cluster has no per-endpoint caller allow list.
   if temporal operator nexus endpoint get --address "$address" --name "$ENDPOINT" >/dev/null 2>&1; then
     say "exists:  Nexus endpoint $ENDPOINT"
+    temporal operator nexus endpoint update --address "$address" --name "$ENDPOINT" \
+      --description-file "$DESCRIPTION_FILE" >/dev/null
+    say "updated: Nexus endpoint $ENDPOINT description"
   else
     temporal operator nexus endpoint create --address "$address" --name "$ENDPOINT" \
       --target-namespace "$COMPOSER_NAMESPACE" --target-task-queue "$TASK_QUEUE" \
-      --description "$DESCRIPTION" >/dev/null
+      --description-file "$DESCRIPTION_FILE" >/dev/null
     say "created: Nexus endpoint $ENDPOINT -> $COMPOSER_NAMESPACE / $TASK_QUEUE"
   fi
 }
@@ -91,16 +100,20 @@ setup_cloud() {
 
   if tcld nexus endpoint get --name "$ENDPOINT" >/dev/null 2>&1; then
     say "exists:  Nexus endpoint $ENDPOINT"
+    tcld nexus endpoint update --name "$ENDPOINT" --description-file "$DESCRIPTION_FILE" >/dev/null
+    say "updated: Nexus endpoint $ENDPOINT description"
     tcld nexus endpoint allowed-namespace add --name "$ENDPOINT" --namespace "$SIGHT_READING_NAMESPACE.$account" >/dev/null 2>&1 \
       && say "allowed: $SIGHT_READING_NAMESPACE.$account may call $ENDPOINT" || true
   else
     tcld nexus endpoint create --name "$ENDPOINT" \
       --target-namespace "$COMPOSER_NAMESPACE.$account" --target-task-queue "$TASK_QUEUE" \
-      --allow-namespace "$SIGHT_READING_NAMESPACE.$account" --description "$DESCRIPTION" >/dev/null
+      --allow-namespace "$SIGHT_READING_NAMESPACE.$account" --description-file "$DESCRIPTION_FILE" >/dev/null
     say "created: Nexus endpoint $ENDPOINT -> $COMPOSER_NAMESPACE.$account / $TASK_QUEUE (callable from $SIGHT_READING_NAMESPACE.$account)"
   fi
   say "The composer's API key (or client certificate) must also be allowed to use $COMPOSER_NAMESPACE.$account."
 }
+
+[ -f "$DESCRIPTION_FILE" ] || { say "Missing the endpoint description: $DESCRIPTION_FILE"; exit 1; }
 
 case ${1:-} in
   dev) shift; setup_dev "$@" ;;

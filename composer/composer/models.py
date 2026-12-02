@@ -26,11 +26,14 @@ class PieceRequest(BaseModel):
     name: PieceName
     # How long the workflow keeps the piece available to queries before it completes.
     keep_days: int = Field(default=7, ge=1)
+    # Titles of recent pieces, collected by whoever starts the piece (workflow code can't list
+    # workflows): the composer is told not to reuse them.
+    avoid_titles: list[str] = []
 
 
 class ComposeRequest(BaseModel):
-    """Input to the compose_piece activity. The workflow picks the key and time signature, so pieces
-    vary rather than all landing in the model's favourite C major 4/4."""
+    """What the agent is asked to write. The workflow picks the key, time signature and theme, so
+    pieces vary rather than all landing in the model's favourite C major 4/4 and favourite title."""
 
     grade: Grade
     name: PieceName
@@ -38,6 +41,9 @@ class ComposeRequest(BaseModel):
     key_fifths: int
     key_mode: str
     time_signature: str
+    # What the piece is about: its title and character come from it (see themes.py).
+    theme: str = ""
+    avoid_titles: list[str] = []
 
 
 class PieceInfo(BaseModel):

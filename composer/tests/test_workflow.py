@@ -16,6 +16,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from composer.agent import OUTPUT_RETRIES, build_agent
 from composer.models import PieceRequest, PieceStatus, workflow_id_for
+from composer.themes import THEMES
 from composer.temporal import create_worker
 from composer.workflows import MAX_COMPOSE_RUNS, PieceWorkflow
 from scores import simple_score
@@ -100,6 +101,22 @@ async def test_composes_then_keeps_the_piece_for_keep_days(client: Client):
     await handle.result()
     assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
     assert (await handle.query(PieceWorkflow.get_piece)).status == PieceStatus.READY
+
+
+async def test_picks_a_theme_and_passes_on_the_titles_to_avoid(client: Client):
+    global script
+    script = lambda brief, call: matching_score(brief)
+    handle = await client.start_workflow(
+        PieceWorkflow.run,
+        PieceRequest(grade=1, name="thm", keep_days=1, avoid_titles=["Lantern Waltz"]),
+        id=workflow_id_for("thm"),
+        task_queue=TASK_QUEUE,
+    )
+    await handle.result()
+
+    brief = str(calls[0][0].parts[-1].content)  # type: ignore[union-attr]
+    assert any(f"Theme: {theme}." in brief for theme in THEMES)
+    assert "- Lantern Waltz" in brief
 
 
 async def test_invalid_score_goes_back_to_the_model(client: Client):

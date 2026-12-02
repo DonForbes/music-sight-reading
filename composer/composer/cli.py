@@ -15,6 +15,7 @@ from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from . import config
+from .catalogue import recent_titles
 from .models import PIECE_NAME_ALPHABET, PieceRequest, PieceResult, PieceStatus, workflow_id_for
 from .temporal import connect
 from .workflows import PieceWorkflow
@@ -26,8 +27,9 @@ def random_name() -> str:
 
 async def start(client: Client, grade: int, name: str | None, keep_days: int) -> str:
     """Start a piece; without a name, pick random ones until a free one turns up."""
+    avoid_titles = await recent_titles(client)
     for _ in range(20):
-        request = PieceRequest(grade=grade, name=name or random_name(), keep_days=keep_days)
+        request = PieceRequest(grade=grade, name=name or random_name(), keep_days=keep_days, avoid_titles=avoid_titles)
         try:
             await client.start_workflow(
                 PieceWorkflow.run, request, id=workflow_id_for(request.name), task_queue=config.task_queue()

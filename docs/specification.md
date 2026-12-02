@@ -237,7 +237,9 @@ The screen offers:
 
 ## Playing a piece
 
-- The piece fills the screen, laid out for a phone held upright. The app asks for portrait orientation where the browser allows it.
+- The piece is shown in landscape. The app goes full screen and locks the screen to landscape where the browser allows it (Android, when the piece opens straight after a tap). Elsewhere, including on iPhones, a phone held upright shows a hint to turn it sideways.
+- The whole score is fitted into the screen below the title bar, so nothing needs scrolling.
+- A piece of up to 4 bars is shown on one line. A longer piece is shown on two lines with the bars shared evenly: 8 bars as 4 + 4, 6 as 3 + 3, 5 as 3 + 2.
 - The screen stays on until the user taps **Finished**.
 - The user has 30 seconds to look through the piece; a countdown shows the time left. Then the screen flashes once, and the music stays up until **Finished**.
 - **Finished** returns to the piece list.
@@ -296,7 +298,8 @@ The piece is written by an agent built with [Pydantic AI](https://ai.pydantic.de
 
 - The agent loop runs inside the workflow, and each request to the model runs as a Temporal activity. If the worker restarts mid-piece, the workflow resumes from the last completed model request rather than starting again.
 - The agent has explicit instructions: the musical rules (original music, a complete phrase ending in the home key, playable for the grade), the limits of the grade and every grade below it, and how the MusicXML must be laid out.
-- Every reply is checked before it is accepted. It must be one well-formed MusicXML piano part on two staves, with the right number of bars for the grade, the requested key and time signature, and every voice on each staff filling every bar exactly. A failing reply goes back to the model with the list of problems, up to 4 times. If a run still has no valid score, the workflow starts a fresh run, up to 3 runs in all.
+- Each piece gets a theme, picked at random from a list of varied subjects and moods (`composer/composer/themes.py`), and its title and character come from it. Whoever starts the piece passes in the titles of the 30 most recent pieces, and the agent is told to choose a title that is none of them and doesn't reuse their main words. A title that matches one exactly is sent back to the model to change.
+- Every reply is checked before it is accepted. It must be one well-formed MusicXML piano part on two staves, with the right number of bars for the grade, the requested key and time signature, a title that isn't already taken, and every voice on each staff filling every bar exactly. A failing reply goes back to the model with the list of problems, up to 4 times. If a run still has no valid score, the workflow starts a fresh run, up to 3 runs in all.
 - A failed model request is retried up to 5 times with backoff. Errors that another attempt can't fix (a rejected or missing API key, an unknown model, an exhausted quota) fail the piece at once.
 
 The grade limits paraphrase the usual progression of ABRSM sight-reading tests. They are not ABRSM's text, so check them against the current syllabus.

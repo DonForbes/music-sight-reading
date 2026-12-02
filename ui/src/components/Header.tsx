@@ -1,3 +1,5 @@
+import { HomeIcon } from './HomeIcon'
+
 interface Props {
   userName: string
   onHome: () => void
@@ -15,9 +17,7 @@ export function Header({ userName, onHome, onSettings }: Props) {
           onHome()
         }}
       >
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <path fill="currentColor" d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z" />
-        </svg>
+        <HomeIcon />
         <span>{userName} - Sight Reading</span>
       </a>
       <button type="button" className="icon" onClick={onSettings} aria-label="Settings" title="Settings">

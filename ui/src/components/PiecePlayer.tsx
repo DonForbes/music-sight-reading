@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Piece } from '../api'
 import { useWakeLock } from '../useWakeLock'
+import { HomeIcon } from './HomeIcon'
 import { ScoreView } from './ScoreView'
 
 // Like the exam: half a minute to look through the piece, then the screen flashes to say "play".
@@ -8,24 +9,39 @@ const PREPARATION_SECONDS = 30
 const FLASH_MS = 1200
 
 type LockableOrientation = ScreenOrientation & {
-  lock?: (orientation: 'portrait') => Promise<void>
+  lock?: (orientation: 'landscape') => Promise<void>
   unlock?: () => void
 }
 
 /**
- * Asks for portrait. Browsers only allow this in some cases (an installed app, or full screen on
- * Android) and refuse it elsewhere, which is fine: the layout is made for portrait anyway.
+ * Turns the phone's screen to landscape, so the lines of music are as wide as they can be.
+ *
+ * Browsers only lock the orientation of a page that is full screen (Android), so this asks for full
+ * screen first, which also hides the browser's toolbars. Full screen is only granted straight after
+ * a tap, and iPhones offer neither, so either can be refused: the player then just shows a hint to
+ * turn the phone sideways (see .rotate-hint). Both are undone when the player closes.
  */
-function usePortrait() {
+function useLandscape() {
   useEffect(() => {
     const orientation = screen.orientation as LockableOrientation | undefined
-    orientation?.lock?.('portrait').catch(() => undefined)
+    let cancelled = false
+    const enter = async () => {
+      try {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+        if (!cancelled) await orientation?.lock?.('landscape')
+      } catch {
+        // Refused: the hint asks the player to turn the phone instead.
+      }
+    }
+    void enter()
     return () => {
+      cancelled = true
       try {
         orientation?.unlock?.()
       } catch {
         // Nothing was locked.
       }
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
     }
   }, [])
 }
@@ -33,14 +49,16 @@ function usePortrait() {
 interface Props {
   piece: Piece & { musicxml: string }
   onFinished: () => void
+  // Back to the signed-in home screen; leaving also undoes full screen and the orientation lock.
+  onHome: () => void
 }
 
 /** The piece, full screen with the screen kept on, until the player taps Finished. */
-export function PiecePlayer({ piece, onFinished }: Props) {
+export function PiecePlayer({ piece, onFinished, onHome }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(PREPARATION_SECONDS)
   const [flashing, setFlashing] = useState(false)
   useWakeLock(true)
-  usePortrait()
+  useLandscape()
 
   useEffect(() => {
     const started = Date.now()
@@ -65,19 +83,26 @@ export function PiecePlayer({ piece, onFinished }: Props) {
 
   return (
     <section className="piece-player" aria-label={piece.title ?? 'Sight-reading piece'}>
+      {/* The app's title-bar colours; Finished sits in it so the music gets the rest of the screen. */}
       <header className="piece-bar">
-        <div className="piece-heading">
-          <strong>{piece.title ?? 'Sight-reading piece'}</strong>
-          <span className="muted small">{details.join(' · ')}</span>
+        <div className="piece-start">
+          <button type="button" className="piece-home" onClick={onHome} aria-label="Home" title="Home">
+            <HomeIcon />
+          </button>
+          <div className="piece-heading">
+            <strong>{piece.title ?? 'Sight-reading piece'}</strong>
+            <span className="small">{details.join(' · ')}</span>
+          </div>
         </div>
         <span className={secondsLeft > 0 ? 'piece-countdown' : 'piece-countdown go'} role="status">
           {secondsLeft > 0 ? `Look through it: ${secondsLeft}s` : 'Play!'}
         </span>
+        <button type="button" className="piece-finished" onClick={onFinished}>
+          Finished
+        </button>
       </header>
+      <p className="rotate-hint">Turn your phone sideways for a bigger view</p>
       <ScoreView musicxml={piece.musicxml} />
-      <button type="button" className="primary big piece-finished" onClick={onFinished}>
-        Finished
-      </button>
       {flashing && <div className="piece-flash" aria-hidden="true" />}
     </section>
   )
