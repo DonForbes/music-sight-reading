@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, Field
+from temporalio.common import SearchAttributeKey, SearchAttributePair, TypedSearchAttributes
 
 # Lower-case letters and digits, so names are easy to read out and type.
 PIECE_NAME_PATTERN = r"^[a-z0-9]{3}$"
@@ -17,6 +18,15 @@ WORKFLOW_ID_PREFIX = "piece-"
 
 def workflow_id_for(name: str) -> str:
     return WORKFLOW_ID_PREFIX + name
+
+
+# Every PieceWorkflow is started with its grade in this search attribute, so pieces of one grade
+# can be listed directly. It must exist in the namespace first: scripts/setup-temporal.sh adds it.
+GRADE = SearchAttributeKey.for_int("grade")
+
+
+def search_attributes_for(grade: int) -> TypedSearchAttributes:
+    return TypedSearchAttributes([SearchAttributePair(GRADE, grade)])
 
 
 class PieceRequest(BaseModel):

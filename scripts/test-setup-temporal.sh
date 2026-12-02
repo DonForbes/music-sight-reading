@@ -54,6 +54,11 @@ if command == "project list":
 if command in ("service-account create-namespace-scoped", "service-account update"):
     record()
     sys.exit(0)
+if command == "namespace search-attribute":
+    if scenario.get("search_attribute") == "FAIL":
+        answer("FAIL")
+    record()
+    sys.exit(0)
 sys.stderr.write("unexpected: temporal " + " ".join(args) + "\n")
 sys.exit(1)
 FAKE
@@ -68,7 +73,7 @@ run() { # <scenario JSON> <function and arguments...>
 set -eu
 say() { printf '%s\n' "\$*"; }
 # Every function in the script, and the Python helpers they share; the script's own commands don't run.
-eval "\$(awk '/^JSON_HELPERS=/,/^'"'"'\$/; /^[a-z_]+\(\) \{/,/^}/' "$here/setup-temporal.sh")"
+eval "\$(awk '/^JSON_HELPERS=/,/^'"'"'\$/; /^GRADE_SEARCH_ATTRIBUTE=/; /^[a-z_]+\(\) \{/,/^}/' "$here/setup-temporal.sh")"
 # Saves the key in a file (its second argument) the way a paste would arrive: on standard input.
 save_key_from() { save_api_key "\$1" < "\$2"; }
 "\$@"
@@ -189,6 +194,15 @@ check "no key and no terminal: says where to put it, doesn't ask" 0 "Then save i
 
 ensure '{"accounts":'"$composer_accounts"',"account":{"sa-c":{"spec":{"access":{"namespaceAccesses":{"'$NS'":{"permission":"write"}}}}}}}'
 check "key missing in Cloud: no secret file given, explains the UI steps" 0 "create an API key" ""
+
+# ----- the composer's grade search attribute -----
+
+run '{}' ensure_grade_search_attribute "$NS"
+check "grade search attribute: created as an Int, a repeat left alone" 0 "ready:   search attribute grade (Int) in $NS" \
+  "namespace search-attribute create --namespace $NS --name grade --type Int --idempotent"
+
+run '{"search_attribute":"FAIL"}' ensure_grade_search_attribute "$NS"
+check "grade search attribute can't be added: stops" 1 "Couldn't add the search attribute grade" ""
 
 # ----- projects -----
 

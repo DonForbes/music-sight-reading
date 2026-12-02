@@ -3,7 +3,8 @@
 # Safe to run again: anything that already exists is left as it is.
 #
 #   music-sight-reading   the backend: one UserWorkflow per user
-#   music-composer        the composer: one PieceWorkflow per piece
+#   music-composer        the composer: one PieceWorkflow per piece, with an Int search attribute
+#                         `grade` (the piece's grade) so find_piece can list pieces of one grade
 #   Nexus endpoint music-composer -> task queue music-composer in music-composer, callable from
 #                                    music-sight-reading
 #
@@ -49,6 +50,8 @@ export DEBUG COMMAND_TIMEOUT
 # The endpoint's description, shown in the Temporal UI: the full API of the composer's Nexus service.
 # It lives with the composer's code; the Compose setup container mounts it at the same relative path.
 DESCRIPTION_FILE=${COMPOSER_ENDPOINT_DESCRIPTION:-$(dirname "$0")/../composer/nexus-endpoint.md}
+# The search attribute the composer sets on each PieceWorkflow (composer/composer/models.py: GRADE).
+GRADE_SEARCH_ATTRIBUTE=grade
 
 usage() {
   # The comment block at the top of this file, whatever its length.
@@ -103,6 +106,16 @@ setup_dev() {
       say "created: namespace $namespace"
     fi
   done
+
+  # Listed first so a repeat says it exists; a server that can't list them still gets the create.
+  if temporal_cli operator search-attribute list --address "$address" --namespace "$COMPOSER_NAMESPACE" 2>/dev/null |
+    grep -Eq "(^|[^A-Za-z0-9_])$GRADE_SEARCH_ATTRIBUTE([^A-Za-z0-9_]|\$)"; then
+    say "exists:  search attribute $GRADE_SEARCH_ATTRIBUTE in $COMPOSER_NAMESPACE"
+  else
+    temporal_cli operator search-attribute create --address "$address" --namespace "$COMPOSER_NAMESPACE" \
+      --name "$GRADE_SEARCH_ATTRIBUTE" --type Int >/dev/null
+    say "created: search attribute $GRADE_SEARCH_ATTRIBUTE (Int) in $COMPOSER_NAMESPACE"
+  fi
 
   # A dev server or self-hosted cluster has no per-endpoint caller allow list.
   if temporal_cli operator nexus endpoint get --address "$address" --name "$ENDPOINT" >/dev/null 2>&1; then
@@ -409,6 +422,17 @@ ensure_composer_account() {
   fi
   ask_for_composer_key "$secret_file" "$key_name"
 }
+# Makes sure the composer's namespace on Temporal Cloud has the Int search attribute `grade`.
+# --idempotent leaves one that already exists alone, and fails if it exists with another type.
+ensure_grade_search_attribute() {
+  temporal_cli cloud namespace search-attribute create --auto-confirm --namespace "$1" \
+    --name "$GRADE_SEARCH_ATTRIBUTE" --type Int --idempotent >/dev/null || {
+    say "Couldn't add the search attribute $GRADE_SEARCH_ATTRIBUTE (Int) to $1 (see the error above)."
+    exit 1
+  }
+  say "ready:   search attribute $GRADE_SEARCH_ATTRIBUTE (Int) in $1"
+}
+
 setup_cloud() {
   account="" project=${TEMPORAL_PROJECT:-default} region="" auth_method=api_key ca_file=""
   key_name=${TEMPORAL_API_KEY_NAME:-}
@@ -469,6 +493,7 @@ setup_cloud() {
       $auth --idempotent "$@" >/dev/null
     say "created: namespace $name.$account"
   done
+  ensure_grade_search_attribute "$COMPOSER_NAMESPACE.$account"
 
   if temporal_cli cloud nexus endpoint get --name "$ENDPOINT" >/dev/null 2>&1; then
     say "exists:  Nexus endpoint $ENDPOINT"

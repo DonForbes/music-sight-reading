@@ -23,9 +23,11 @@ from .models import (
     GetPieceResult,
     PieceRef,
     PieceRequest,
+    GRADE,
     PieceStatus,
     StartPieceInput,
     WORKFLOW_ID_PREFIX,
+    search_attributes_for,
     workflow_id_for,
 )
 from .nexus_service import ComposerService
@@ -41,13 +43,17 @@ NAME_ATTEMPTS = 20
 class ComposerServiceHandler:
     @sync_operation
     async def find_piece(self, _ctx: StartOperationContext, input: FindPieceInput) -> FindPieceResult:
-        """Lists the running pieces once: each keeps its grade, creation time and status in its memo."""
+        """Lists the running pieces of the grade asked for, by their grade search attribute; each
+        keeps its creation time and status (which changes once it is composed) in its memo."""
         excluded = {(key.name, key.run_id) for key in input.exclude}
-        query = f"WorkflowType = '{PieceWorkflow.__name__}' AND ExecutionStatus = 'Running'"
+        query = (
+            f"WorkflowType = '{PieceWorkflow.__name__}' AND ExecutionStatus = 'Running'"
+            f" AND {GRADE.name} = {int(input.grade)}"
+        )
         candidates: list[PieceRef] = []
         async for execution in nexus.client().list_workflows(query, limit=MAX_PIECES_SCANNED):
             memo = await execution.memo()
-            if memo.get("status") != PieceStatus.READY or memo.get("grade") != input.grade:
+            if memo.get("status") != PieceStatus.READY:
                 continue
             name = execution.id.removeprefix(WORKFLOW_ID_PREFIX)
             if (name, execution.run_id) in excluded:
@@ -85,6 +91,7 @@ class ComposerServiceHandler:
                     id=workflow_id_for(name),
                     task_queue=config.task_queue(),
                     memo={"request_id": ctx.request_id},
+                    search_attributes=search_attributes_for(input.grade),
                 )
                 run_id = handle.first_execution_run_id
             except WorkflowAlreadyStartedError:

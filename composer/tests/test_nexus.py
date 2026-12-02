@@ -39,7 +39,10 @@ async def create_endpoint(client: Client, name: str, task_queue: str) -> None:
 
 @pytest.fixture
 async def client() -> AsyncIterator[Client]:
-    async with await WorkflowEnvironment.start_local(plugins=[PydanticAIPlugin()]) as env:
+    # The grade search attribute that scripts/setup-temporal.sh adds to the composer's namespace.
+    async with await WorkflowEnvironment.start_local(
+        plugins=[PydanticAIPlugin()], dev_server_extra_args=["--search-attribute", "grade=Int"]
+    ) as env:
         yield env.client
 
 

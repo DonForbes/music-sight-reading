@@ -16,7 +16,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 
 from . import config
 from .catalogue import recent_titles
-from .models import PIECE_NAME_ALPHABET, PieceRequest, PieceResult, PieceStatus, workflow_id_for
+from .models import PIECE_NAME_ALPHABET, PieceRequest, PieceResult, PieceStatus, search_attributes_for, workflow_id_for
 from .temporal import connect
 from .workflows import PieceWorkflow
 
@@ -32,7 +32,11 @@ async def start(client: Client, grade: int, name: str | None, keep_days: int) ->
         request = PieceRequest(grade=grade, name=name or random_name(), keep_days=keep_days, avoid_titles=avoid_titles)
         try:
             await client.start_workflow(
-                PieceWorkflow.run, request, id=workflow_id_for(request.name), task_queue=config.task_queue()
+                PieceWorkflow.run,
+                request,
+                id=workflow_id_for(request.name),
+                task_queue=config.task_queue(),
+                search_attributes=search_attributes_for(grade),
             )
             return request.name
         except WorkflowAlreadyStartedError:

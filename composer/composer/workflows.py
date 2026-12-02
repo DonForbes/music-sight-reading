@@ -42,8 +42,8 @@ class PieceWorkflow(PydanticAIWorkflow):
 
     @workflow.run
     async def run(self, request: PieceRequest) -> None:
-        # The memo lets callers find ready pieces by grade from a plain workflow listing, without
-        # querying each one or registering search attributes on the server.
+        # Pieces are listed by their grade search attribute (set when the piece is started); the memo
+        # adds what a listing shows without querying each one: creation time and status.
         workflow.upsert_memo(
             {"grade": request.grade, "created_at": self._created_at.isoformat(), "status": PieceStatus.COMPOSING.value}
         )
