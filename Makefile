@@ -18,10 +18,15 @@ TEMPORAL_API_KEY_NAME ?= $(shell sed -n 's/^TEMPORAL_API_KEY_NAME=//p' $(CLOUD_S
 COMPOSER_SERVICE_ACCOUNT_NAME ?= $(or $(shell sed -n 's/^COMPOSER_SERVICE_ACCOUNT_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null),music-composer-service-account)
 COMPOSER_API_KEY_NAME ?= $(or $(shell sed -n 's/^COMPOSER_API_KEY_NAME=//p' $(CLOUD_SETTINGS) 2>/dev/null),music-composer-api-key)
 
+# Docker Compose prefers a shell variable over .env, so a stale AI provider key exported in the
+# shell would override the one in .env. Unset each key that .env sets, so the .env value wins.
+LLM_KEYS := ANTHROPIC_API_KEY OPENAI_API_KEY
+COMPOSE_ENV := env $(foreach key,$(LLM_KEYS),$(if $(shell grep -s '^$(key)=.' .env),-u $(key)))
+
 ifeq ($(LOCAL_TEMPORAL),1)
-COMPOSE := docker compose --profile local-temporal
+COMPOSE := $(COMPOSE_ENV) docker compose --profile local-temporal
 else
-COMPOSE := docker compose
+COMPOSE := $(COMPOSE_ENV) docker compose
 endif
 
 .DEFAULT_GOAL := help
