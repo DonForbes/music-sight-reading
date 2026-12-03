@@ -227,7 +227,7 @@ The home screen has a second game, **Sight Reading**, next to **Name the note**.
 The screen offers:
 
 - **A new piece** at the user's grade.
-- **Up to 10 previous pieces**, newest first, each with its title, grade and the date it was shown. A previous piece can be opened again for as long as it exists. Pieces are kept for 7 days; an expired one says so.
+- **The pieces played in the last 7 days**, most recently played first, each with its title, grade and the date it was last played. Any of them can be played again. Older pieces are no longer listed, but the user is still never given one of them as a new piece.
 
 ## A new piece
 
@@ -244,6 +244,7 @@ The screen offers:
 - The screen stays on until the user taps **Finished**.
 - The user has 30 seconds to look through the piece; a countdown shows the time left. Then the screen flashes once, and the music stays up until **Finished**.
 - **Finished** returns to the piece list.
+- Opening a piece to play (new or from the list) puts it at the top of the list and keeps it for another 7 days. So a piece played 5 days ago can be played again, and stays listed and available for 7 days from then.
 
 ## How pieces are kept
 
@@ -254,12 +255,13 @@ The backend and the composer are in separate Temporal namespaces: `music-sight-r
    - if the user's latest piece is still being composed, it is returned again;
    - otherwise `find_piece` looks for a ready piece at the user's grade that they haven't been shown, and `get_piece` fetches it;
    - otherwise `start_piece` starts a new piece, and the client asks again every 5 seconds until it is ready.
+3. **Whenever a ready piece is returned** (the user is about to play it): `keep_piece` keeps it for another 7 days, and the piece moves to the top of the user's index, stamped with the time it was shown. If `keep_piece` fails the piece is still shown.
 
-The user's workflow keeps only an index of the pieces each user has been shown, newest first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never keeps the MusicXML in its state; the score is fetched from the composer each time and passed straight back to the client. Temporal does record each Nexus result in the calling workflow's history, so a fetched score stays in that history until the next continue-as-new.
+The user's workflow keeps only an index of the pieces each user has been shown, most recently shown first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never keeps the MusicXML in its state; the score is fetched from the composer each time and passed straight back to the client. Temporal does record each Nexus result in the calling workflow's history, so a fetched score stays in that history until the next continue-as-new. The API lists only the entries shown in the last 7 days; the whole index is passed to `find_piece` as the pieces to leave out.
 
 Each piece is identified by its name and its workflow's run ID, because a name is reused once its piece expires. A piece that has expired is shown as expired in the list.
 
-Pieces are started on their own, not tied to the user's workflow, so each runs its full 7 days whatever happens to that user. The pieces form a cache that every user benefits from.
+Pieces are started on their own, not tied to the user's workflow, so each runs its full 7 days (and 7 more from each time any user plays it) whatever happens to that user. The pieces form a cache that every user benefits from.
 
 # Composer service
 
@@ -267,13 +269,14 @@ The composer writes short, original piano pieces for sight-reading practice. It 
 
 ## Nexus service
 
-Other namespaces use the composer only through its Nexus service, `ComposerService`, behind the Nexus endpoint `music-composer`. On Temporal Cloud the endpoint accepts calls only from `music-sight-reading`. All three operations answer at once:
+Other namespaces use the composer only through its Nexus service, `ComposerService`, behind the Nexus endpoint `music-composer`. On Temporal Cloud the endpoint accepts calls only from `music-sight-reading`. All four operations answer at once:
 
 | Operation | Input | Result |
 |---|---|---|
 | `find_piece` | a grade, and the pieces to leave out (name and run ID) | a ready piece at that grade, or none |
 | `start_piece` | a grade and `keep_days` | the new piece's name, run ID, grade and creation time; it starts as `composing` |
 | `get_piece` | a piece's name and run ID, and whether to include the MusicXML | the piece's details (as the `get_piece` query below), or none once it has expired |
+| `keep_piece` | a piece's name and run ID, and `keep_days` | whether it was kept: it signals the piece workflow to keep the piece for `keep_days` from now; false once the piece has expired |
 
 `start_piece` starts the piece workflow on its own, so the piece is not cancelled with the caller. A Nexus request can arrive more than once; `start_piece` returns the piece it started the first time rather than starting another.
 
@@ -287,9 +290,9 @@ Each piece is one workflow, `PieceWorkflow`, with the ID `piece-<name>`.
 |---|---|
 | `grade` | ABRSM piano grade, 1 to 8: the same grades the trainer uses. |
 | `name` | Three lower-case letters or digits that identify the piece. Starting a second piece with a name that is still running is refused. |
-| `keep_days` | How long the piece stays available. Default 7 days. |
+| `keep_days` | How long the piece stays available after it starts. Default 7 days. |
 
-The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It keeps its grade, creation date and status in its memo, and its title once the piece is ready. It then keeps the piece for `keep_days` and completes. If the piece can't be composed, the workflow fails straight away.
+The workflow records its creation date, picks a key and a time signature allowed at the grade, and composes the piece. It keeps its grade, creation date and status in its memo, and its title once the piece is ready. It then keeps the piece until it expires, `keep_days` after it started, and completes. The signal `keep` (with a number of days) moves the expiry to that many days from now, never earlier than it was; the `keep_piece` operation sends it. If the piece can't be composed, the workflow fails straight away.
 
 The query `get_piece` returns the name, grade, creation and expiry dates, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, the model used, the reason for a failure, and the MusicXML once the piece is ready. Temporal answers the query after the workflow has closed too, for as long as the namespace keeps its history.
 

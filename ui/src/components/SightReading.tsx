@@ -21,7 +21,8 @@ interface Props {
   onError: (error: unknown) => void
 }
 
-/** Pick one of the last ten pieces or a new one; a new one may have to be composed first. */
+/** Pick a piece played in the last 7 days or a new one; a new one may have to be composed first. Each
+ * time a piece opens to play, it is kept for another 7 days and moves to the top of the list. */
 export function SightReading({ grade, onHome, onError }: Props) {
   const [tunes, setTunes] = useState<Tune[] | null>(null)
   const [mode, setMode] = useState<Mode>({ name: 'pick' })
@@ -48,7 +49,7 @@ export function SightReading({ grade, onHome, onError }: Props) {
     (piece: Piece) => {
       if (isReady(piece)) setMode({ name: 'playing', piece })
       else if (piece.status === 'composing') setMode({ name: 'composing', piece })
-      else if (piece.status === 'expired') fail(new Error('That piece has expired: pieces are kept for 7 days.'))
+      else if (piece.status === 'expired') fail(new Error('That piece has expired: pieces are kept for 7 days after they were last played.'))
       else fail(new Error(`That piece couldn't be written${piece.error ? `: ${piece.error}` : '.'}`))
     },
     [fail],
@@ -128,7 +129,7 @@ export function SightReading({ grade, onHome, onError }: Props) {
       </button>
       {tunes && tunes.length > 0 && (
         <fieldset className="tile-group">
-          <legend>Previous pieces</legend>
+          <legend>Played in the last 7 days</legend>
           <ul className="tune-list">
             {tunes.map((tune) => (
               <li key={`${tune.name}-${tune.runId}`}>

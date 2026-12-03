@@ -1,6 +1,6 @@
 """The composer's side of its Nexus service (nexus_service.py): runs on the composer worker.
 
-All three operations are synchronous: each returns within a moment. start_piece starts a
+Every operation is synchronous: each returns within a moment. start_piece starts a
 PieceWorkflow on its own rather than as a workflow-run operation, so the piece lives its full
 keep_days whatever happens to the caller, and later callers share it as part of the cache.
 """
@@ -21,6 +21,8 @@ from .models import (
     FindPieceResult,
     GetPieceInput,
     GetPieceResult,
+    KeepPieceInput,
+    KeepPieceResult,
     PieceRef,
     PieceRequest,
     GRADE,
@@ -113,6 +115,18 @@ class ComposerServiceHandler:
         if result.piece is not None and not input.include_musicxml:
             result.piece.musicxml = None
         return result
+
+    @sync_operation
+    async def keep_piece(self, _ctx: StartOperationContext, input: KeepPieceInput) -> KeepPieceResult:
+        handle = nexus.client().get_workflow_handle_for(PieceWorkflow.run, workflow_id_for(input.name), run_id=input.run_id)
+        try:
+            await handle.signal(PieceWorkflow.keep, input.keep_days)
+        except RPCError as err:
+            # The run has completed or failed, or Temporal has removed it.
+            if err.status == RPCStatusCode.NOT_FOUND:
+                return KeepPieceResult(kept=False)
+            raise
+        return KeepPieceResult(kept=True)
 
     async def _query(self, name: str, run_id: str) -> GetPieceResult:
         handle = nexus.client().get_workflow_handle_for(PieceWorkflow.run, workflow_id_for(name), run_id=run_id)

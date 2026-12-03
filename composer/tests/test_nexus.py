@@ -46,7 +46,7 @@ async def client() -> AsyncIterator[Client]:
         yield env.client
 
 
-async def test_start_get_and_find_through_nexus(client: Client, monkeypatch: pytest.MonkeyPatch):
+async def test_start_get_find_and_keep_through_nexus(client: Client, monkeypatch: pytest.MonkeyPatch):
     composer_queue = f"composer-{uuid.uuid4()}"
     caller_queue = f"caller-{uuid.uuid4()}"
     endpoint = f"composer-{uuid.uuid4().hex[:8]}"
@@ -88,3 +88,6 @@ async def test_start_get_and_find_through_nexus(client: Client, monkeypatch: pyt
     assert report.found_when_not_excluded == report.name
     assert report.found_when_excluded is None
     assert report.expired_lookup_is_none
+    # keep_piece moved the piece's expiry to 30 days from then; a missing piece isn't kept.
+    assert report.kept and report.expires_after_keep.startswith("30 days")
+    assert not report.expired_kept

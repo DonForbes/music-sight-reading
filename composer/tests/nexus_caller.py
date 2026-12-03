@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from composer.models import FindPieceInput, GetPieceInput, PieceKey, StartPieceInput
+    from composer.models import FindPieceInput, GetPieceInput, KeepPieceInput, PieceKey, StartPieceInput
     from composer.nexus_service import ComposerService
 
 
@@ -24,6 +24,9 @@ class CallerReport(BaseModel):
     found_when_not_excluded: str | None
     found_when_excluded: str | None
     expired_lookup_is_none: bool
+    kept: bool
+    expires_after_keep: str
+    expired_kept: bool
 
 
 @workflow.defn
@@ -60,6 +63,25 @@ class NexusCallerWorkflow:
             GetPieceInput(name="zzz", run_id="00000000-0000-0000-0000-000000000000"),
             schedule_to_close_timeout=timeout,
         )
+        kept = await composer.execute_operation(
+            ComposerService.keep_piece, KeepPieceInput(**key.model_dump(), keep_days=30), schedule_to_close_timeout=timeout
+        )
+        # The signal reaches the piece a moment after keep_piece returns.
+        while True:
+            after = await composer.execute_operation(
+                ComposerService.get_piece,
+                GetPieceInput(**key.model_dump(), include_musicxml=False),
+                schedule_to_close_timeout=timeout,
+            )
+            assert after.piece is not None
+            if after.piece.expires_at > result.piece.expires_at:
+                break
+            await workflow.sleep(timedelta(milliseconds=200))
+        expired_kept = await composer.execute_operation(
+            ComposerService.keep_piece,
+            KeepPieceInput(name="zzz", run_id="00000000-0000-0000-0000-000000000000"),
+            schedule_to_close_timeout=timeout,
+        )
         return CallerReport(
             name=started.name,
             run_id=started.run_id,
@@ -70,4 +92,7 @@ class NexusCallerWorkflow:
             found_when_not_excluded=found.piece.name if found.piece else None,
             found_when_excluded=found_excluded.piece.name if found_excluded.piece else None,
             expired_lookup_is_none=expired.piece is None,
+            kept=kept.kept,
+            expires_after_keep=str(after.piece.expires_at - after.piece.created_at),
+            expired_kept=expired_kept.kept,
         )

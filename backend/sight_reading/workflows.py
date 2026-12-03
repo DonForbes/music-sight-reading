@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ApplicationError, NexusOperationError
 
 with workflow.unsafe.imports_passed_through():
     from .models import (
@@ -42,6 +42,7 @@ with workflow.unsafe.imports_passed_through():
         ComposerService,
         FindPieceInput,
         GetPieceInput,
+        KeepPieceInput,
         PieceKey,
         PieceRef,
         PieceResult,
@@ -55,7 +56,8 @@ MAX_FAILED_LOGINS = 10
 LOCKOUT_DURATION = timedelta(minutes=10)
 # Guests can't change this: a guest who stops playing for two days is forgotten.
 GUEST_HISTORY_RETENTION_DAYS = 2
-# Sight-reading pieces remembered per user; the UI offers the latest ten.
+# Sight-reading pieces remembered per user, so they aren't given the same one twice; the UI lists
+# those shown in the last PIECE_KEEP_DAYS.
 MAX_TUNES = 50
 # Each call to the composer's Nexus operations; they answer in a moment.
 NEXUS_TIMEOUT = timedelta(seconds=30)
@@ -263,6 +265,9 @@ class UserWorkflow:
         is one, else a ready piece at their grade from the shared cache that they haven't seen,
         else a newly started one.
 
+        Whenever a ready piece is returned, the user is about to play it: it goes to the top of their
+        list, and the composer is asked (keep_piece) to keep it for another PIECE_KEEP_DAYS.
+
         Every piece lives in the composer's namespace and is reached through Nexus. Only its index
         entry (Tune) is kept here; the MusicXML is passed straight back to the caller.
         """
@@ -365,8 +370,18 @@ class UserWorkflow:
                 name=tune.name, run_id=tune.run_id, grade=tune.grade, status="expired", created_at=tune.created_at,
                 expires_at=tune.expires_at, title=tune.title, error="This piece has expired and is no longer available.",
             )
+        expires_at = piece.expires_at
+        # Pieces returned before this patch weren't kept or moved up; replay them that way.
+        if piece.status == "ready" and workflow.patched("keep-played-pieces"):
+            kept_until = await self._keep_piece(composer, key)
+            if kept_until is not None:
+                expires_at = max(expires_at, kept_until)
+            tune = self._record_tune(
+                tune or Tune(name=key.name, run_id=key.run_id, grade=piece.grade, created_at=piece.created_at)
+            )
         if tune is not None:
             self._refresh_tune(tune, piece)
+            tune.expires_at = expires_at
         info = piece.info
         return PieceView(
             name=key.name,
@@ -374,13 +389,28 @@ class UserWorkflow:
             grade=piece.grade,
             status=piece.status,
             created_at=piece.created_at,
-            expires_at=piece.expires_at,
+            expires_at=expires_at,
             title=info.title if info else None,
             time_signature=info.time_signature if info else None,
             bars=info.bars if info else None,
             musicxml=piece.musicxml,
             error=piece.error,
         )
+
+    async def _keep_piece(self, composer: workflow.NexusClient[ComposerService], key: PieceKey) -> datetime | None:
+        """Asks the composer to keep a piece for another PIECE_KEEP_DAYS; when it will now expire, or
+        None if it couldn't be kept. A failure here never stops the user playing the piece."""
+        try:
+            result = await composer.execute_operation(
+                ComposerService.keep_piece,
+                KeepPieceInput(name=key.name, run_id=key.run_id, keep_days=PIECE_KEEP_DAYS),
+                schedule_to_close_timeout=NEXUS_TIMEOUT,
+            )
+        except NexusOperationError as err:
+            workflow.logger.warning("Couldn't keep piece %s: %s", key.name, err)
+            return None
+        # The composer works the expiry out from its own clock: this is the same to within moments.
+        return workflow.now() + timedelta(days=PIECE_KEEP_DAYS) if result.kept else None
 
     @staticmethod
     def _refresh_tune(tune: Tune, piece: PieceResult) -> None:

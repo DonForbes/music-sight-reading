@@ -139,7 +139,7 @@ export interface Summary {
 
 export type PieceStatus = 'composing' | 'ready' | 'failed' | 'expired'
 
-/** A sight-reading piece the user has been given (newest first from /me/tunes); no MusicXML. */
+/** A sight-reading piece the user was shown in the last 7 days (newest first from /me/tunes); no MusicXML. */
 export interface Tune {
   name: string
   runId: string

@@ -11,13 +11,23 @@ Conventions:
 - Inputs and outputs are JSON objects with snake_case fields; times are ISO 8601 in UTC.
 - A piece is identified by its name and run ID together (PieceKey): names are three lower-case
   letters or digits and are reused once a piece expires, run IDs never are.
-- Pieces live for keep_days (default 7) whatever happens to the caller, and any caller may be given
-  any ready piece: together they are a shared cache.
+- Pieces live for keep_days (default 7) whatever happens to the caller, and keep_piece extends that
+  each time a user opens one to play. Any caller may be given any ready piece: together they are a
+  shared cache.
 """
 
 import nexusrpc
 
-from .models import FindPieceInput, FindPieceResult, GetPieceInput, GetPieceResult, PieceRef, StartPieceInput
+from .models import (
+    FindPieceInput,
+    FindPieceResult,
+    GetPieceInput,
+    GetPieceResult,
+    KeepPieceInput,
+    KeepPieceResult,
+    PieceRef,
+    StartPieceInput,
+)
 
 SERVICE_NAME = "ComposerService"
 
@@ -51,4 +61,12 @@ class ComposerService:
     readiness poll small). Output: the piece, or no piece once it has been removed. It reads the
     exact run given, so a newer piece reusing the name is never returned by mistake. The MusicXML is
     MusicXML 4.0 score-partwise, one piano part on two staves, typically 20 to 50 KB.
+    """
+
+    keep_piece: nexusrpc.Operation[KeepPieceInput, KeepPieceResult]
+    """Keeps a piece for keep_days (default 7) from now: call it each time a user opens the piece to play.
+
+    Input: the piece's name and run ID, and keep_days. Output: kept, false once the piece has
+    expired (or failed). Signals the piece's workflow and returns at once; the new expiry shows in
+    get_piece a moment later. It never shortens a piece's life, so repeating it is harmless.
     """

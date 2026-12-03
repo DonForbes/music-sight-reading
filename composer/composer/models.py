@@ -136,3 +136,13 @@ class GetPieceInput(PieceKey):
 class GetPieceResult(BaseModel):
     # None once the piece has expired and Temporal has removed its workflow.
     piece: PieceResult | None = None
+
+
+class KeepPieceInput(PieceKey):
+    # The piece is kept for this long from now (never for less than it already had).
+    keep_days: int = Field(default=7, ge=1)
+
+
+class KeepPieceResult(BaseModel):
+    # False once the piece has expired: its workflow has completed (or failed) and can't be kept.
+    kept: bool

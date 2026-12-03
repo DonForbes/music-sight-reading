@@ -16,6 +16,8 @@ from sight_reading.composer_service import (
     FindPieceResult,
     GetPieceInput,
     GetPieceResult,
+    KeepPieceInput,
+    KeepPieceResult,
     PieceInfo,
     PieceRef,
     PieceResult,
@@ -30,6 +32,8 @@ class FakeComposer:
     def __init__(self) -> None:
         self.pieces: dict[tuple[str, str], PieceResult] = {}
         self.started = 0
+        # The name of each piece keep_piece was called for, in order.
+        self.kept: list[str] = []
         self._names = (f"{n:03d}" for n in itertools.count())
 
     def finish(self, name: str) -> None:
@@ -73,3 +77,12 @@ class FakeComposer:
         if piece is not None and not input.include_musicxml:
             piece = piece.model_copy(update={"musicxml": None})
         return GetPieceResult(piece=piece)
+
+    @sync_operation
+    async def keep_piece(self, _ctx: StartOperationContext, input: KeepPieceInput) -> KeepPieceResult:
+        piece = self.pieces.get((input.name, input.run_id))
+        if piece is None:
+            return KeepPieceResult(kept=False)
+        self.kept.append(input.name)
+        piece.expires_at = max(piece.expires_at, datetime.now(UTC) + timedelta(days=input.keep_days))
+        return KeepPieceResult(kept=True)

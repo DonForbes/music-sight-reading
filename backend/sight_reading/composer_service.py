@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field
 
 # The Nexus endpoint that routes to the composer's task queue in its namespace.
 COMPOSER_NEXUS_ENDPOINT = os.environ.get("COMPOSER_NEXUS_ENDPOINT", "").strip() or "music-composer"
-# How long a piece the backend asks for stays in the shared cache.
+# How long a piece the backend asks for stays in the shared cache, from when it is started and again
+# from each time a user opens it to play (keep_piece). The UI lists the pieces shown this recently.
 PIECE_KEEP_DAYS = 7
 PIECE_NAME_PATTERN = r"^[a-z0-9]{3}$"
 
@@ -78,8 +79,18 @@ class GetPieceResult(BaseModel):
     piece: PieceResult | None = None
 
 
+class KeepPieceInput(PieceKey):
+    keep_days: int = Field(default=PIECE_KEEP_DAYS, ge=1)
+
+
+class KeepPieceResult(BaseModel):
+    # False once the piece has expired.
+    kept: bool
+
+
 @nexusrpc.service(name="ComposerService")
 class ComposerService:
     find_piece: nexusrpc.Operation[FindPieceInput, FindPieceResult]
     start_piece: nexusrpc.Operation[StartPieceInput, PieceRef]
     get_piece: nexusrpc.Operation[GetPieceInput, GetPieceResult]
+    keep_piece: nexusrpc.Operation[KeepPieceInput, KeepPieceResult]

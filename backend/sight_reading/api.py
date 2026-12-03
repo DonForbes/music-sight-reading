@@ -11,7 +11,7 @@ import math
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from urllib.parse import quote, urlencode
 
@@ -53,7 +53,7 @@ from .models import (
     Tune,
     UserWorkflowInput,
 )
-from .composer_service import COMPOSER_NEXUS_ENDPOINT, PIECE_NAME_PATTERN
+from .composer_service import COMPOSER_NEXUS_ENDPOINT, PIECE_KEEP_DAYS, PIECE_NAME_PATTERN
 from .ratelimit import RateLimiter
 from .summary import summary_view
 from .temporal import (
@@ -416,14 +416,17 @@ async def get_summary(user: UserDep) -> SummaryResponse:
 # Pieces live in the composer's namespace. The API never reaches it: UserWorkflow's request_piece
 # update calls the composer through Nexus and passes the MusicXML back without keeping it.
 
-# The UI offers this many of the user's previous pieces.
-RECENT_TUNES = 10
+# The UI lists the pieces shown this recently. Each time a piece is shown the composer keeps it this
+# long again, so every piece listed can still be opened. Older ones stay in the user's workflow,
+# so they aren't given them again, but aren't listed.
+RECENT_TUNES = timedelta(days=PIECE_KEEP_DAYS)
 
 
 @app.get("/api/me/tunes")
 async def get_tunes(user: UserDep) -> list[Tune]:
-    """The user's most recent sight-reading pieces, newest first (no MusicXML)."""
-    return (await user.query(UserWorkflow.get_tunes))[:RECENT_TUNES]
+    """The sight-reading pieces the user was last shown in the past 7 days, newest first (no MusicXML)."""
+    since = datetime.now(UTC) - RECENT_TUNES
+    return [t for t in await user.query(UserWorkflow.get_tunes) if (t.shown_at or t.created_at) >= since]
 
 
 @app.post("/api/me/tunes/new")

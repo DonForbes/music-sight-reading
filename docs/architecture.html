@@ -5767,7 +5767,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>Two namespaces: music-sight-reading (users) and music-composer (pieces)</li>
-          <li>ComposerService (Nexus): find_piece, start_piece, get_piece, all synchronous</li>
+          <li>ComposerService (Nexus): find_piece, start_piece, get_piece, keep_piece, all synchronous</li>
           <li>UserWorkflow keeps an index of each user&#39;s pieces, never the MusicXML</li>
           <li>start_piece starts PieceWorkflow on its own: pieces outlive users and form a shared cache</li>
           <li>scripts/setup-temporal.sh creates the namespaces and endpoint (dev server or Cloud)</li>

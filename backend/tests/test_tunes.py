@@ -7,6 +7,7 @@ fake_composer.FakeComposer serving the composer's Nexus operations behind a real
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -15,7 +16,7 @@ import temporalio.api.operatorservice.v1
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Worker
+from temporalio.worker import Replayer, Worker
 
 from fake_composer import MUSICXML, FakeComposer
 from sight_reading import api as api_module
@@ -112,6 +113,40 @@ async def test_new_tune_composes_then_shares_the_cache(stack: Stack) -> None:
         again = (await first.post("/api/me/tunes/new")).json()
         assert again["name"] != new["name"] and again["status"] == "composing"
         assert [t["name"] for t in (await first.get("/api/me/tunes")).json()] == [again["name"], new["name"]]
+
+
+async def test_playing_a_piece_keeps_it_and_moves_it_up(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with browser() as user:
+        await sign_in(user, "clara")
+        first = (await user.post("/api/me/tunes/new")).json()
+        # Still composing: not shown to play yet, so not kept.
+        assert (await open_tune(user, first))["status"] == "composing"
+        assert stack.composer.kept == []
+        stack.composer.finish(first["name"])
+        assert (await open_tune(user, first))["status"] == "ready"
+        assert stack.composer.kept == [first["name"]]
+
+        second = (await user.post("/api/me/tunes/new")).json()
+        stack.composer.finish(second["name"])
+        await open_tune(user, second)
+        assert [t["name"] for t in (await user.get("/api/me/tunes")).json()] == [second["name"], first["name"]]
+
+        # Playing the older piece again keeps it for another week and puts it back on top.
+        again = await open_tune(user, first)
+        assert stack.composer.kept == [first["name"], second["name"], first["name"]]
+        [top, _] = (await user.get("/api/me/tunes")).json()
+        assert top["name"] == first["name"] and top["expiresAt"] == again["expiresAt"]
+
+        # Pieces not shown in the last week aren't listed, but are still never given again.
+        monkeypatch.setattr(api_module, "RECENT_TUNES", timedelta(0))
+        assert (await user.get("/api/me/tunes")).json() == []
+        third = (await user.post("/api/me/tunes/new")).json()
+        assert third["name"] not in (first["name"], second["name"]) and third["status"] == "composing"
+
+    # The Nexus calls replay deterministically.
+    handle = stack.client.get_workflow_handle_for(UserWorkflow.run, workflow_id_for("clara"))
+    replayer = Replayer(workflows=[UserWorkflow], data_converter=pydantic_data_converter)
+    await replayer.replay_workflow(await handle.fetch_history())
 
 
 async def test_expired_piece(stack: Stack) -> None:

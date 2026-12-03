@@ -3,18 +3,18 @@
 Short, original piano pieces for sight-reading practice, written by an AI composer and checked against the ABRSM piano grade they are for. Each piece is a `PieceWorkflow` in the `music-composer` namespace; this endpoint is the only way other namespaces reach them.
 
 - **Endpoint:** `music-composer`, routing to the task queue `music-composer` in the namespace `music-composer` (`music-composer.<account>` on Temporal Cloud). On Temporal Cloud only `music-sight-reading` may call it.
-- **Service:** `ComposerService`, with three operations: `find_piece`, `start_piece` and `get_piece`.
+- **Service:** `ComposerService`, with four operations: `find_piece`, `start_piece`, `get_piece` and `keep_piece`.
 - **Source:** the contract is in `composer/composer/nexus_service.py` and its types in `composer/composer/models.py`.
 
 ## How to use it
 
-All three operations are **synchronous**: each answers within a second or two and none waits for a piece to be composed. To get a new piece, call `start_piece`, then call `get_piece` every few seconds until its `status` is `ready` (composing usually takes one to two minutes). To share pieces between users, call `find_piece` first and only start a new piece when it finds none.
+All four operations are **synchronous**: each answers within a second or two and none waits for a piece to be composed. To get a new piece, call `start_piece`, then call `get_piece` every few seconds until its `status` is `ready` (composing usually takes one to two minutes). To share pieces between users, call `find_piece` first and only start a new piece when it finds none. Each time a user opens a piece to play, call `keep_piece` so it stays available.
 
 Inputs and outputs are JSON objects with snake_case field names. Times are ISO 8601 in UTC. Optional fields may be omitted from inputs and may be `null` in outputs.
 
 A piece is identified by its **name and run ID** together. Names are three lower-case letters or digits (`^[a-z0-9]{3}$`) and are reused once a piece expires; run IDs never are. Keep both to fetch a piece again later.
 
-Pieces are kept for `keep_days` (default 7) after they are started, whatever happens to the caller, and any caller may be given any ready piece. After that a piece's workflow completes, `find_piece` no longer returns it, and once Temporal has deleted its history `get_piece` returns `"piece": null`.
+Pieces are kept for `keep_days` (default 7) after they are started, whatever happens to the caller, and for `keep_days` again from each `keep_piece` call. Any caller may be given any ready piece. Once that time is up a piece's workflow completes, `find_piece` no longer returns it, and once Temporal has deleted its history `get_piece` returns `"piece": null`.
 
 ## Types
 
@@ -40,7 +40,7 @@ Pieces are kept for `keep_days` (default 7) after they are started, whatever hap
 | --- | --- | --- |
 | `name` | string | The piece's name. |
 | `grade` | integer, 1 to 8 | Its grade. |
-| `created_at`, `expires_at` | datetime | When it was started, and when it will be removed. |
+| `created_at`, `expires_at` | datetime | When it was started, and when it will be removed (moved on by `keep_piece`). |
 | `status` | `composing`, `ready` or `failed` | `failed` means the AI could not write a valid score; `error` says why. |
 | `info` | object or null | Once ready: `title`, `key_fifths` (sharps positive, flats negative), `key_mode` (`major` or `minor`), `time_signature` (e.g. `"3/4"`) and `bars` (4 to 8). |
 | `musicxml` | string or null | The score as MusicXML 4.0 (`score-partwise`): one piano part on two staves. Only once ready, and only when asked for. Typically 20 to 50 KB. |
@@ -73,6 +73,14 @@ A piece's details, and its MusicXML once it is ready.
 - **Input:** `{"name": "k3p", "run_id": "…", "include_musicxml": true}`. `include_musicxml` defaults to `true`; set it to `false` when polling for readiness, to keep the response small.
 - **Output:** `{"piece": PieceResult}`, or `{"piece": null}` once the piece has been removed.
 - **Notes:** It reads the exact run given, so a newer piece that has reused the name is never returned by mistake.
+
+### keep_piece
+
+Keeps a piece for another `keep_days` from now. Call it each time a user opens the piece to play.
+
+- **Input:** `{"name": "k3p", "run_id": "…", "keep_days": 7}`. `keep_days` defaults to 7 and must be at least 1.
+- **Output:** `{"kept": true}`, or `{"kept": false}` once the piece has expired or failed.
+- **Notes:** It sends the piece's workflow a `keep` signal and returns at once; `get_piece` shows the new `expires_at` a moment later. It never shortens a piece's life, so calling it again is harmless. Because pieces are shared, keeping one keeps it for every caller.
 
 ## Example (Python, from a workflow)
 

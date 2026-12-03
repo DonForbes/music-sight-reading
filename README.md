@@ -190,7 +190,7 @@ The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and
 
 ## Sight reading
 
-**Sight Reading** on the home screen offers the user's last 10 pieces or a new one at their grade (`gradeLevel` in Settings).
+**Sight Reading** on the home screen offers the pieces the user has played in the last 7 days, or a new one at their grade (`gradeLevel` in Settings). Older pieces stay in the user's workflow, so they are never given again, but aren't listed.
 
 - **Through Nexus only.** The backend never connects to the composer's namespace. Every request goes through the user's workflow: its `request_piece` update calls the composer's Nexus service (`ComposerService`, behind the `music-composer` endpoint).
 - **A new piece.**
@@ -198,20 +198,22 @@ The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and
   2. Otherwise `find_piece` looks for a ready piece at the user's grade that they haven't seen. Each `PieceWorkflow` is started with its grade in the `grade` search attribute (an `Int`, added to the composer's namespace by `scripts/setup-temporal.sh`), so the composer lists only running pieces of that grade, and keeps its creation time and status in its memo.
   3. Otherwise `start_piece` starts a new one, which then joins the shared cache for other users.
 - **Opening a piece.** `request_piece` with the piece's name and run ID calls `get_piece`, which returns the MusicXML once the piece is ready. The user's workflow keeps only an index entry for each piece (name, run ID, grade, title, time signature, bars, dates and status), never the MusicXML. However, Temporal records every Nexus result in the calling workflow's history, so each fetched score is in that user's history until the next continue-as-new.
+- **Playing a piece keeps it.** Whenever `request_piece` returns a ready piece, it calls `keep_piece`, which signals the `PieceWorkflow` (`keep`) to stay for another 7 days from now, and moves the piece to the top of the user's list. So a piece played 5 days ago can be played again, and is then listed and available for 7 more days. A failed `keep_piece` doesn't stop the piece being shown. The change is behind `workflow.patched("keep-played-pieces")`, so user workflows that were already running still replay.
 - **While a piece is composed,** the UI calls `request_piece` for it every 5 seconds and scrolls a line of "working" phrases along the bottom of the screen.
 - **Playing.** The piece fills the screen in landscape, with the screen kept on (Screen Wake Lock). The app goes full screen and locks the orientation to landscape where the browser allows it: Android, when the piece opens straight after a tap, since browsers only grant full screen then. Elsewhere, including on iPhones, which can't lock orientation, a phone held upright shows a hint to turn it sideways. The whole score is fitted below the title bar without scrolling. The player gets 30 seconds to look through it, then the screen flashes, and the music stays up until they tap **Finished**.
 - **Engraving.** [Verovio](https://www.verovio.org) (LGPL-3.0) draws the MusicXML as SVG at the screen's width. It is sized for reading rather than scaled to fit (`ui/src/score/engrave.ts`). The staff is about 7 mm tall on screen; it grows to 9 mm on a larger screen when that needs no more lines and still fits, and shrinks to 6.5 or 6 mm on a small one when that makes it fit, else the score scrolls. Each bar's natural width is measured, and the piece goes on as few lines as fit at that size: at most 4 bars a line, shared evenly, spaced no tighter than 80% of natural. Every line is stretched to the full width, with side margins under 1 cm, and the score is laid out again when the screen size or orientation changes. Its WebAssembly build is about 8 MB, so it is loaded only when a piece is first shown, and the service worker caches it then rather than at install.
 
 ## Composer
 
-`composer/` is a separate Temporal worker, in its own namespace and on its own task queue (both `music-composer`), that writes original piano sight-reading pieces for a grade. It serves them through a Nexus service, `ComposerService`, with three synchronous operations:
+`composer/` is a separate Temporal worker, in its own namespace and on its own task queue (both `music-composer`), that writes original piano sight-reading pieces for a grade. It serves them through a Nexus service, `ComposerService`, with four synchronous operations:
 - `find_piece`: a ready piece at a grade, other than the ones listed;
 - `start_piece`: starts a new piece and returns its name and run ID at once;
-- `get_piece`: a piece's details, with its MusicXML when asked.
+- `get_piece`: a piece's details, with its MusicXML when asked;
+- `keep_piece`: keeps a piece for another `keep_days` from now, by signalling its workflow.
 
 `start_piece` starts the `PieceWorkflow` on its own, not as a workflow-run operation, so the piece lives its full `keep_days` whatever happens to the caller. It is idempotent: a repeated Nexus request finds the piece it started the first time. The backend keeps its own copy of the contract in `backend/sight_reading/composer_service.py`. See [Sight reading](#sight-reading) for how the backend uses it. The command-line tool can also start and fetch pieces directly, in the composer's namespace. See [docs/specification.md](docs/specification.md#composer-service) for the full behaviour.
 
-- **One workflow per piece.** `PieceWorkflow` has the ID `piece-<name>`. The name is three lower-case letters or digits that identify the piece. Its input is the grade (1–8, the ABRSM piano grades the app uses), the name and `keep_days` (default 7). It records when it was created, composes the piece, then keeps it for `keep_days` and completes.
+- **One workflow per piece.** `PieceWorkflow` has the ID `piece-<name>`. The name is three lower-case letters or digits that identify the piece. Its input is the grade (1–8, the ABRSM piano grades the app uses), the name and `keep_days` (default 7). It records when it was created, composes the piece, then keeps it for `keep_days` and completes. The `keep` signal moves the expiry to `keep_days` from then (never earlier), so pieces people keep playing stay.
 - **Query `get_piece`.** It returns the name, grade, creation and expiry times, the status (`composing`, `ready` or `failed`), the title, key, time signature and number of bars, and the MusicXML once the piece is ready. Temporal can still answer the query after the workflow has finished, for as long as the namespace keeps its history.
 - **A durable agent.** The piece is written by a [Pydantic AI](https://ai.pydantic.dev/) agent with Pydantic AI's Temporal integration (`TemporalDurability`). The agent loop runs inside the workflow, and each model request runs as its own Temporal activity (streamed, with heartbeats), so a worker restart resumes from the last finished request. The client connects with `PydanticAIPlugin`, which supplies the payload converter and sandbox settings and registers the agent's activities on the worker.
 - **Checked output.** The workflow picks a key and time signature allowed at the grade, and a random theme (`composer/composer/themes.py`) for the title and character of the music. Whoever starts the piece passes in the 30 most recent titles, which the agent must not reuse. Each reply is checked (`composer/composer/musicxml.py`): it must be one piano part on two staves, with the right number of bars, the requested key and time signature, and every voice filling every bar. A failing score goes back to the model with the list of problems, up to four times. If a run still has no valid score, the workflow starts a fresh run, up to three runs. Failed model requests are retried up to five times, except errors that retrying can't fix, such as a missing or rejected API key: these fail the piece straight away.
@@ -246,9 +248,9 @@ The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user'
 | `POST /api/me/tests/{testId}/answers`          | update `submit_answer` (checks it, returns result)                                   |
 | `POST /api/me/tests/{testId}/abandon`          | update `abandon_test`                                                                |
 | `GET /api/me/history`                          | query `get_history`                                                                  |
-| `GET /api/me/tunes`                            | query `get_tunes` (the latest 10 sight-reading pieces)                               |
-| `POST /api/me/tunes/new`                       | update `request_piece`, which calls the composer's Nexus operations `find_piece` or `start_piece`, then `get_piece` |
-| `POST /api/me/tunes/open` `{name, runId}`      | update `request_piece`, which calls the composer's Nexus operation `get_piece` (returns the MusicXML once ready) |
+| `GET /api/me/tunes`                            | query `get_tunes` (the sight-reading pieces played in the last 7 days)               |
+| `POST /api/me/tunes/new`                       | update `request_piece`, which calls the composer's Nexus operations `find_piece` or `start_piece`, then `get_piece` (and `keep_piece` once ready) |
+| `POST /api/me/tunes/open` `{name, runId}`      | update `request_piece`, which calls the composer's Nexus operation `get_piece` (returns the MusicXML once ready), then `keep_piece` |
 | `GET /api/healthz`                             | liveness: the worker is running                                                      |
 
 Other status codes:
@@ -275,7 +277,7 @@ Other status codes:
 - **Timers.** The main loop waits on one deadline:
   - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
   - Between tests, the deadline is the history-retention period. Every update resets it. If it expires, the workflow completes.
-- **Sight-reading pieces.** The user's workflow keeps an index of the pieces they have been given (`tunes`, newest first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. The pieces themselves live in the `music-composer` namespace. The `request_piece` update reaches them only through Nexus, and passes their MusicXML back to the caller without storing it. See [Sight reading](#sight-reading).
+- **Sight-reading pieces.** The user's workflow keeps an index of the pieces they have been given (`tunes`, most recently shown first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. The pieces themselves live in the `music-composer` namespace. The `request_piece` update reaches them only through Nexus, and passes their MusicXML back to the caller without storing it. See [Sight reading](#sight-reading).
 - **Continue-as-new.** When Temporal suggests it, individual tests are rolled up into daily totals, and into weekly totals once the history nears 2 MB. Raw counts are kept so averages stay exact. Settings, history and any test in progress carry over to the new run.
 
 ## How I've read the gaps in the spec

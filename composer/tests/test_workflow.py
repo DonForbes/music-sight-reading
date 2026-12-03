@@ -27,6 +27,8 @@ TASK_QUEUE = f"test-{uuid.uuid4()}"
 Script = Callable[[str, int], str]
 script: Script = lambda brief, call: ""
 calls: list[list[ModelMessage]] = []
+# The running test environment, for tests that move its clock on.
+env: WorkflowEnvironment
 
 _BRIEF = re.compile(r"in \S+ \((major|minor), ([+-]\d+) fifths\) in (\d+)/4 time")
 
@@ -61,7 +63,7 @@ class ScriptedPieceWorkflow(PieceWorkflow):
 
 @pytest.fixture
 async def client() -> AsyncIterator[Client]:
-    global script
+    global script, env
     calls.clear()
     async with await WorkflowEnvironment.start_time_skipping(plugins=[PydanticAIPlugin()]) as env:
         async with create_worker(env.client, TASK_QUEUE, ScriptedPieceWorkflow):
@@ -101,6 +103,35 @@ async def test_composes_then_keeps_the_piece_for_keep_days(client: Client):
     await handle.result()
     assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
     assert (await handle.query(PieceWorkflow.get_piece)).status == PieceStatus.READY
+
+
+async def test_keep_signal_extends_the_piece_from_now(client: Client):
+    global script
+    script = lambda brief, call: matching_score(brief)
+    handle = await start(client, "kep", keep_days=2)
+    while (await handle.query(PieceWorkflow.get_piece)).status == PieceStatus.COMPOSING:
+        pass
+    created = await handle.query(PieceWorkflow.get_piece)
+
+    # A day on, a user opens it: it is kept for two days from then.
+    await skip(client, timedelta(days=1))
+    await handle.signal(PieceWorkflow.keep, 2)
+    kept = await handle.query(PieceWorkflow.get_piece)
+    assert kept.expires_at - created.created_at >= timedelta(days=3)
+    # A shorter keep never brings the expiry forward.
+    await handle.signal(PieceWorkflow.keep, 1)
+    assert (await handle.query(PieceWorkflow.get_piece)).expires_at == kept.expires_at
+
+    # It outlives its original two days, then expires at the new time.
+    await skip(client, timedelta(days=1, hours=12))
+    assert (await handle.describe()).status == WorkflowExecutionStatus.RUNNING
+    await handle.result()
+    assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
+
+
+async def skip(_client: Client, duration: timedelta) -> None:
+    """Moves the time-skipping server's clock on (it only skips by itself while awaiting a result)."""
+    await env.sleep(duration)
 
 
 async def test_picks_a_theme_and_passes_on_the_titles_to_avoid(client: Client):
