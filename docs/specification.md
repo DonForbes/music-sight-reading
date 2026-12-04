@@ -248,16 +248,18 @@ The screen offers:
 
 ## How pieces are kept
 
-The backend and the composer are in separate Temporal namespaces: `music-sight-reading` for the users' workflows and `music-composer` for the pieces. The backend never connects to the composer's namespace. Every request for a piece is an update to the user's workflow, `request_piece`, which calls the composer's Nexus service through the `music-composer` endpoint:
+The backend and the composer are in separate Temporal namespaces: `music-sight-reading` for the users' workflows and `music-composer` for the pieces. The backend never connects to the composer's namespace: it calls the composer's Nexus service through the `music-composer` endpoint. The user's workflow picks new pieces and keeps the index; the API fetches the pieces themselves with standalone Nexus operations, so no score passes through the user's workflow or its history.
 
-1. **Opening a piece the user already has** (from the list, or while waiting for one to be composed): `get_piece` returns its details and, once it is ready, its MusicXML.
-2. **A new piece:**
-   - if the user's latest piece is still being composed, it is returned again;
-   - otherwise `find_piece` looks for a ready piece at the user's grade that they haven't been shown, and `get_piece` fetches it;
+1. **A new piece** is an update to the user's workflow, `request_piece`, which returns the piece's index entry:
+   - if the user's latest piece is still being composed, `get_piece` is asked for its metadata only (no MusicXML); if it is still composing or now ready, it is returned again;
+   - otherwise `find_piece` looks for a ready piece at the user's grade that they haven't been shown;
    - otherwise `start_piece` starts a new piece, and the client asks again every 5 seconds until it is ready.
-3. **Whenever a ready piece is returned** (the user is about to play it): `keep_piece` keeps it for another 7 days, and the piece moves to the top of the user's index, stamped with the time it was shown. If `keep_piece` fails the piece is still shown.
 
-The user's workflow keeps only an index of the pieces each user has been shown, most recently shown first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never keeps the MusicXML in its state; the score is fetched from the composer each time and passed straight back to the client. Temporal does record each Nexus result in the calling workflow's history, so a fetched score stays in that history until the next continue-as-new. The API lists only the entries shown in the last 7 days; the whole index is passed to `find_piece` as the pieces to leave out.
+   A ready piece is then opened as below. If a cached piece has expired by the time it is opened, the API asks the workflow for another once.
+2. **Opening a piece the user already has** (from the list, while waiting for one to be composed, or just picked): the API checks with the `get_tunes` query that it is one of the user's pieces, then `get_piece` (standalone) returns its details and, once it is ready, its MusicXML.
+3. **Whenever a ready piece is returned** (the user is about to play it): `keep_piece` (standalone) keeps it for another 7 days, and the API sends the user's workflow the `piece_opened` signal, which refreshes the index entry and moves the piece to the top of the index, stamped with the time it was shown. If `keep_piece` fails the piece is still shown. `piece_opened` is also sent when a piece's status has changed (failed or expired), but not while it is still composing, so polling writes nothing to the user's workflow history.
+
+The user's workflow keeps only an index of the pieces each user has been shown, most recently shown first, up to 50: each piece's name and run ID (to find it again), grade, title, time signature, number of bars, when it was composed, when it expires, when it was shown, and its last known status. It never sees the MusicXML; the score is fetched from the composer by the API each time and passed straight back to the client. The API lists only the entries shown in the last 7 days, and every piece it lists is still kept by the composer; the whole index is passed to `find_piece` as the pieces to leave out.
 
 Each piece is identified by its name and its workflow's run ID, because a name is reused once its piece expires. A piece that has expired is shown as expired in the list.
 

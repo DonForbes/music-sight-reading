@@ -1,8 +1,9 @@
 """The composer's Nexus service, as the backend calls it.
 
 The composer (composer/, its own namespace music-composer) writes sight-reading pieces. The backend
-never connects to that namespace: UserWorkflow calls these operations through the Nexus endpoint
-named by COMPOSER_NEXUS_ENDPOINT. This is the backend's copy of the contract in
+never connects to that namespace: it calls these operations through the Nexus endpoint named by
+COMPOSER_NEXUS_ENDPOINT, from UserWorkflow (to pick a piece) and from the API as standalone
+operations (to fetch and keep one). This is the backend's copy of the contract in
 composer/composer/nexus_service.py and composer/composer/models.py; the service name, operation
 names and field names (plain snake_case JSON) must stay the same in both. The full API, with what
 each operation does, is the endpoint's description: composer/nexus-endpoint.md.

@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError, NexusOperationError
+from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from .models import (
@@ -21,8 +21,8 @@ with workflow.unsafe.imports_passed_through():
         PasswordAttemptResult,
         PasswordChallenge,
         PasswordRegistration,
+        PieceOpened,
         PieceRequest,
-        PieceView,
         PracticeSummary,
         Settings,
         StartTestRequest,
@@ -42,7 +42,6 @@ with workflow.unsafe.imports_passed_through():
         ComposerService,
         FindPieceInput,
         GetPieceInput,
-        KeepPieceInput,
         PieceKey,
         PieceRef,
         PieceResult,
@@ -61,6 +60,23 @@ GUEST_HISTORY_RETENTION_DAYS = 2
 MAX_TUNES = 50
 # Each call to the composer's Nexus operations; they answer in a moment.
 NEXUS_TIMEOUT = timedelta(seconds=30)
+
+
+def opened_from(key: PieceKey | Tune, piece: PieceResult | None) -> PieceOpened:
+    """What the composer's get_piece said about a piece, as piece_opened takes it; None means it has
+    expired. The MusicXML is left out."""
+    if piece is None:
+        return PieceOpened(name=key.name, run_id=key.run_id, status="expired")
+    info = piece.info
+    return PieceOpened(
+        name=key.name,
+        run_id=key.run_id,
+        status=piece.status,
+        expires_at=piece.expires_at,
+        title=info.title if info else None,
+        time_signature=info.time_signature if info else None,
+        bars=info.bars if info else None,
+    )
 
 
 @workflow.defn
@@ -257,53 +273,62 @@ class UserWorkflow:
         self._require_active_test(request.test_id)
 
     @workflow.update
-    async def request_piece(self, request: PieceRequest) -> PieceView:
-        """A sight-reading piece for the user, with its MusicXML once it is ready.
+    async def request_piece(self, request: PieceRequest) -> Tune:
+        """Picks a new sight-reading piece for the user and returns its index entry, never the MusicXML.
 
-        With a name and run ID, it is one of the user's pieces: opened again, or polled while it
-        is composed. Without, it is a new piece: the one still being composed for the user if there
-        is one, else a ready piece at their grade from the shared cache that they haven't seen,
-        else a newly started one.
+        It is the piece still being composed for the user if there is one, else a ready piece at
+        their grade from the shared cache that they haven't seen, else a newly started one.
 
-        Whenever a ready piece is returned, the user is about to play it: it goes to the top of their
-        list, and the composer is asked (keep_piece) to keep it for another PIECE_KEEP_DAYS.
-
-        Every piece lives in the composer's namespace and is reached through Nexus. Only its index
-        entry (Tune) is kept here; the MusicXML is passed straight back to the caller.
+        Every piece lives in the composer's namespace and is reached through Nexus. The API fetches
+        the piece itself (MusicXML included) with a standalone Nexus operation and reports back with
+        piece_opened, so no score is ever recorded in this workflow's history.
         """
         composer = workflow.create_nexus_client(service=ComposerService, endpoint=request.endpoint)
         self._touch()
-        if request.name is not None and request.run_id is not None:
-            return await self._open_piece(composer, PieceKey(name=request.name, run_id=request.run_id))
-        if request.name is not None or request.run_id is not None:
-            raise ApplicationError("Give both the piece's name and run ID, or neither", type="InvalidPieceRequest")
 
-        tunes = self._state.tunes
-        if tunes and tunes[0].status == "composing":
-            piece = await self._open_piece(composer, PieceKey(name=tunes[0].name, run_id=tunes[0].run_id))
-            if piece.status in ("composing", "ready"):
-                return piece
+        latest = self._state.tunes[0] if self._state.tunes else None
+        if latest is not None and latest.status == "composing":
+            # Is it still on its way? Metadata only: the score stays out of this workflow's history.
+            result = await composer.execute_operation(
+                ComposerService.get_piece,
+                GetPieceInput(name=latest.name, run_id=latest.run_id, include_musicxml=False),
+                schedule_to_close_timeout=NEXUS_TIMEOUT,
+            )
+            # Other handlers may have changed the list while this waited, so look the piece up again.
+            tune = self._find_tune(latest.name, latest.run_id)
+            if tune is not None:
+                self._apply(tune, opened_from(latest, result.piece))
+                if tune.status in ("composing", "ready"):
+                    return tune
 
         grade = self._state.settings.grade_level
-        seen = [PieceKey(name=t.name, run_id=t.run_id) for t in tunes]
+        seen = [PieceKey(name=t.name, run_id=t.run_id) for t in self._state.tunes]
         found = await composer.execute_operation(
             ComposerService.find_piece, FindPieceInput(grade=grade, exclude=seen), schedule_to_close_timeout=NEXUS_TIMEOUT
         )
         if found.piece is not None:
-            self._record_tune(self._tune_from_ref(found.piece))
-            piece = await self._open_piece(composer, PieceKey(name=found.piece.name, run_id=found.piece.run_id))
-            if piece.status == "ready":
-                return piece
+            return self._record_tune(self._tune_from_ref(found.piece))
 
         started = await composer.execute_operation(
             ComposerService.start_piece,
             StartPieceInput(grade=grade, keep_days=PIECE_KEEP_DAYS),
             schedule_to_close_timeout=NEXUS_TIMEOUT,
         )
-        tune = self._record_tune(self._tune_from_ref(started))
-        return PieceView(name=tune.name, run_id=tune.run_id, grade=grade, status=tune.status, created_at=tune.created_at)
+        return self._record_tune(self._tune_from_ref(started))
 
     # ----- signals -----
+
+    @workflow.signal
+    def piece_opened(self, opened: PieceOpened) -> None:
+        """The API fetched one of the user's pieces from the composer: refresh its index entry. When it
+        is ready the user is about to play it, so it also goes to the top of their list."""
+        tune = self._find_tune(opened.name, opened.run_id)
+        if tune is None:
+            return  # Not one of the user's pieces; the API checks before it fetches.
+        self._apply(tune, opened)
+        if opened.status == "ready":
+            self._record_tune(tune)
+        self._touch()
 
     @workflow.signal
     def force_continue_as_new(self) -> None:
@@ -355,71 +380,18 @@ class UserWorkflow:
         self._state.tunes = [tune, *others][:MAX_TUNES]
         return tune
 
-    async def _open_piece(self, composer: workflow.NexusClient[ComposerService], key: PieceKey) -> PieceView:
-        """Fetches a piece through Nexus and refreshes its index entry; the MusicXML isn't kept."""
-        result = await composer.execute_operation(
-            ComposerService.get_piece, GetPieceInput(name=key.name, run_id=key.run_id), schedule_to_close_timeout=NEXUS_TIMEOUT
-        )
-        tune = next((t for t in self._state.tunes if (t.name, t.run_id) == (key.name, key.run_id)), None)
-        piece = result.piece
-        if piece is None:
-            if tune is None:
-                raise ApplicationError("That piece has expired and is no longer available", type="PieceExpired")
-            tune.status = "expired"
-            return PieceView(
-                name=tune.name, run_id=tune.run_id, grade=tune.grade, status="expired", created_at=tune.created_at,
-                expires_at=tune.expires_at, title=tune.title, error="This piece has expired and is no longer available.",
-            )
-        expires_at = piece.expires_at
-        # Pieces returned before this patch weren't kept or moved up; replay them that way.
-        if piece.status == "ready" and workflow.patched("keep-played-pieces"):
-            kept_until = await self._keep_piece(composer, key)
-            if kept_until is not None:
-                expires_at = max(expires_at, kept_until)
-            tune = self._record_tune(
-                tune or Tune(name=key.name, run_id=key.run_id, grade=piece.grade, created_at=piece.created_at)
-            )
-        if tune is not None:
-            self._refresh_tune(tune, piece)
-            tune.expires_at = expires_at
-        info = piece.info
-        return PieceView(
-            name=key.name,
-            run_id=key.run_id,
-            grade=piece.grade,
-            status=piece.status,
-            created_at=piece.created_at,
-            expires_at=expires_at,
-            title=info.title if info else None,
-            time_signature=info.time_signature if info else None,
-            bars=info.bars if info else None,
-            musicxml=piece.musicxml,
-            error=piece.error,
-        )
-
-    async def _keep_piece(self, composer: workflow.NexusClient[ComposerService], key: PieceKey) -> datetime | None:
-        """Asks the composer to keep a piece for another PIECE_KEEP_DAYS; when it will now expire, or
-        None if it couldn't be kept. A failure here never stops the user playing the piece."""
-        try:
-            result = await composer.execute_operation(
-                ComposerService.keep_piece,
-                KeepPieceInput(name=key.name, run_id=key.run_id, keep_days=PIECE_KEEP_DAYS),
-                schedule_to_close_timeout=NEXUS_TIMEOUT,
-            )
-        except NexusOperationError as err:
-            workflow.logger.warning("Couldn't keep piece %s: %s", key.name, err)
-            return None
-        # The composer works the expiry out from its own clock: this is the same to within moments.
-        return workflow.now() + timedelta(days=PIECE_KEEP_DAYS) if result.kept else None
+    def _find_tune(self, name: str, run_id: str) -> Tune | None:
+        return next((t for t in self._state.tunes if (t.name, t.run_id) == (name, run_id)), None)
 
     @staticmethod
-    def _refresh_tune(tune: Tune, piece: PieceResult) -> None:
-        tune.status = piece.status
-        tune.expires_at = piece.expires_at
-        if piece.info is not None:
-            tune.title = piece.info.title
-            tune.time_signature = piece.info.time_signature
-            tune.bars = piece.info.bars
+    def _apply(tune: Tune, opened: PieceOpened) -> None:
+        tune.status = opened.status
+        if opened.expires_at is not None:
+            tune.expires_at = opened.expires_at
+        if opened.title is not None:
+            tune.title = opened.title
+            tune.time_signature = opened.time_signature
+            tune.bars = opened.bars
 
     def _login(self, user_name: str) -> LoginResult:
         self._state.previous_login_at = self._state.last_login_at
