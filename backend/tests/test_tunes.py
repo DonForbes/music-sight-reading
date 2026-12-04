@@ -197,6 +197,29 @@ async def test_failed_piece_is_replaced(stack: Stack) -> None:
         assert failed["status"] == "failed" and "NoValidScore" in failed["error"]
 
 
+async def test_submitted_scores_show_in_history(stack: Stack) -> None:
+    async with browser() as user:
+        await sign_in(user, "grieg")
+        assert (await user.get("/api/me")).json()["settings"]["scoringStrictness"] == "standard"
+        piece = (await user.post("/api/me/tunes/new")).json()
+        stack.composer.finish(piece["name"])
+        await open_tune(user, piece)
+
+        body = {"name": piece["name"], "runId": piece["runId"], "score": 0.62, "noteAccuracy": 0.8,
+                "timingAccuracy": 0.5, "strictness": "strict"}
+        response = await user.post("/api/me/tunes/score", json=body)
+        assert response.status_code == 200, response.text
+        saved = response.json()
+        assert (saved["title"], saved["grade"], saved["score"]) == (f"Piece {piece['name']}", 5, 0.62)
+
+        [result] = (await user.get("/api/me/history")).json()["sightReading"]
+        assert (result["name"], result["strictness"], result["timingAccuracy"]) == (piece["name"], "strict", 0.5)
+
+        # Only the user's own pieces, and scores between 0 and 1.
+        assert (await user.post("/api/me/tunes/score", json={**body, "name": "zzz"})).status_code == 409
+        assert (await user.post("/api/me/tunes/score", json={**body, "score": 1.5})).status_code == 422
+
+
 async def test_open_needs_a_valid_name(stack: Stack) -> None:
     async with browser() as user:
         assert (await user.post("/api/me/tunes/new")).status_code == 401

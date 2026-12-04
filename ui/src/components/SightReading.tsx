@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type Piece, type Tune } from '../api'
+import { api, ApiError, type Piece, type Strictness, type Tune } from '../api'
 import { PiecePlayer } from './PiecePlayer'
 import { StatusTicker } from './StatusTicker'
 
@@ -17,13 +17,15 @@ const shownOn = (tune: Tune) =>
 
 interface Props {
   grade: number
+  // How strictly the user's playing is scored.
+  strictness: Strictness
   onHome: () => void
   onError: (error: unknown) => void
 }
 
 /** Pick a piece played in the last 7 days or a new one; a new one may have to be composed first. Each
  * time a piece opens to play, it is kept for another 7 days and moves to the top of the list. */
-export function SightReading({ grade, onHome, onError }: Props) {
+export function SightReading({ grade, strictness, onHome, onError }: Props) {
   const [tunes, setTunes] = useState<Tune[] | null>(null)
   const [mode, setMode] = useState<Mode>({ name: 'pick' })
   const [message, setMessage] = useState<string | null>(null)
@@ -88,6 +90,7 @@ export function SightReading({ grade, onHome, onError }: Props) {
     return (
       <PiecePlayer
         piece={mode.piece}
+        strictness={strictness}
         onHome={onHome}
         onFinished={() => {
           setMode({ name: 'pick' })

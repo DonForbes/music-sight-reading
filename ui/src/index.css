@@ -867,12 +867,76 @@ dialog.settings::backdrop {
   color: var(--nav-ink);
 }
 
-.piece-countdown.go {
+/* After the countdown: Start Listening, in the accent colour, in the centre of the bar. While
+   listening, a pulsing dot shows the microphone is on; tapping it again stops. */
+.piece-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
   padding: 0.2rem 0.9rem;
+  border: none;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 700;
+  white-space: nowrap;
+}
+
+.piece-listen:disabled {
+  opacity: 0.75;
+}
+
+.piece-listen:focus-visible {
+  outline-color: var(--nav-ink);
+}
+
+.piece-listen.on::before {
+  content: '';
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  background: #e5484d;
+  animation: listen-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes listen-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piece-listen.on::before {
+    animation: none;
+  }
+}
+
+/* The score for the last take, under the bar, with Submit beside it. */
+.listen-result {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.9rem;
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.listen-score {
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.listen-details {
+  color: var(--text-secondary);
+}
+
+.listen-submit {
+  font-weight: 600;
 }
 
 /* Play and Finished, side by side at the right of the bar. */
@@ -895,10 +959,22 @@ dialog.settings::backdrop {
   white-space: nowrap;
 }
 
-/* A phone held upright: just the icon, so Play and Finished fit beside the countdown. */
+/* A phone held upright: Play shows just its icon, and the countdown or Start Listening moves to a
+   second row of the bar, so nothing overlaps. */
 @media (max-width: 560px) {
   .piece-play-text {
     display: none;
+  }
+
+  .piece-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .piece-bar > .piece-countdown,
+  .piece-bar > .piece-listen {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
   }
 }
 

@@ -49,6 +49,8 @@ from .models import (
     PieceRequest,
     PieceView,
     Settings,
+    SightReadingResult,
+    SightReadingSubmission,
     StartTestRequest,
     SubmitAnswerRequest,
     SummaryResponse,
@@ -552,3 +554,9 @@ async def open_tune(body: OpenTuneBody, user: UserDep, client: ClientDep) -> Pie
     if tune is None:
         raise HTTPException(409, "That piece isn't one of yours")
     return await open_piece(client, user, tune)
+
+
+@app.post("/api/me/tunes/score")
+async def submit_score(body: SightReadingSubmission, user: UserDep) -> SightReadingResult:
+    """Keeps a scored performance of one of the user's pieces (scored by the UI from listening)."""
+    return await user.execute_update(UserWorkflow.record_sight_reading, body)

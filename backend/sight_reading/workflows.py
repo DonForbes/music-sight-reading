@@ -25,6 +25,8 @@ with workflow.unsafe.imports_passed_through():
         PieceRequest,
         PracticeSummary,
         Settings,
+        SightReadingResult,
+        SightReadingSubmission,
         StartTestRequest,
         SubmitAnswerRequest,
         TestOutcome,
@@ -58,6 +60,8 @@ GUEST_HISTORY_RETENTION_DAYS = 2
 # Sight-reading pieces remembered per user, so they aren't given the same one twice; the UI lists
 # those shown in the last PIECE_KEEP_DAYS.
 MAX_TUNES = 50
+# Submitted sight-reading scores kept for the progress chart; the oldest go first.
+MAX_SIGHT_READING_RESULTS = 500
 # Each call to the composer's Nexus operations; they answer in a moment.
 NEXUS_TIMEOUT = timedelta(seconds=30)
 
@@ -316,6 +320,31 @@ class UserWorkflow:
         )
         return self._record_tune(self._tune_from_ref(started))
 
+    @workflow.update
+    def record_sight_reading(self, submission: SightReadingSubmission) -> SightReadingResult:
+        """Keeps a scored performance of one of the user's pieces, for their progress chart."""
+        tune = self._find_tune(submission.name, submission.run_id)
+        assert tune is not None  # Checked by the validator.
+        result = SightReadingResult(
+            recorded_at=workflow.now(),
+            name=tune.name,
+            run_id=tune.run_id,
+            grade=tune.grade,
+            title=tune.title,
+            score=submission.score,
+            note_accuracy=submission.note_accuracy,
+            timing_accuracy=submission.timing_accuracy,
+            strictness=submission.strictness,
+        )
+        self._state.sight_reading = [*self._state.sight_reading, result][-MAX_SIGHT_READING_RESULTS:]
+        self._touch()
+        return result
+
+    @record_sight_reading.validator
+    def _validate_record_sight_reading(self, submission: SightReadingSubmission) -> None:
+        if self._find_tune(submission.name, submission.run_id) is None:
+            raise ApplicationError("That piece isn't one of yours", type="UnknownPiece")
+
     # ----- signals -----
 
     @workflow.signal
@@ -348,7 +377,11 @@ class UserWorkflow:
 
     @workflow.query
     def get_history(self) -> HistoryResponse:
-        return HistoryResponse(user_name=self._state.user_name, points=to_points(self._state.history))
+        return HistoryResponse(
+            user_name=self._state.user_name,
+            points=to_points(self._state.history),
+            sight_reading=self._state.sight_reading,
+        )
 
     @workflow.query
     def get_summary(self) -> PracticeSummary:

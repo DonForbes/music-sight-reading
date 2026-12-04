@@ -30,6 +30,18 @@ class Scope(StrEnum):
     ALL = "all"
 
 
+class Strictness(StrEnum):
+    """How closely a played sight-reading piece must match the score to score well. The UI applies it
+    (see ui/src/listen/score.ts): a performance scoring about 80% on very lenient scores about 20%
+    on expert."""
+
+    VERY_LENIENT = "very_lenient"
+    LENIENT = "lenient"
+    STANDARD = "standard"
+    STRICT = "strict"
+    EXPERT = "expert"
+
+
 Letter = Literal["A", "B", "C", "D", "E", "F", "G"]
 Accidental = Literal["natural", "sharp", "flat"]
 Clef = Literal["treble", "bass", "alto", "tenor"]
@@ -47,6 +59,8 @@ class Settings(ApiModel):
     grade_level: int = Field(default=5, ge=1, le=8)
     # Notes played on an instrument must be in the written octave, not just have the right name.
     require_octave: bool = True
+    # How strictly a sight-reading piece the app listened to is scored.
+    scoring_strictness: Strictness = Strictness.STANDARD
 
 
 class Note(ApiModel):
@@ -238,6 +252,32 @@ class PieceView(ApiModel):
     error: str | None = None
 
 
+class SightReadingSubmission(ApiModel):
+    """Input to UserWorkflow.record_sight_reading: how the user played one of their pieces, as the
+    UI scored it from listening. Scores are 0 to 1."""
+
+    name: str = Field(pattern=r"^[a-z0-9]{3}$")
+    run_id: str = Field(min_length=1, max_length=64)
+    score: float = Field(ge=0, le=1)
+    note_accuracy: float = Field(ge=0, le=1)
+    timing_accuracy: float = Field(ge=0, le=1)
+    strictness: Strictness
+
+
+class SightReadingResult(ApiModel):
+    """A scored performance of a sight-reading piece, as kept in the user's workflow."""
+
+    recorded_at: datetime
+    name: str
+    run_id: str
+    grade: int
+    title: str | None = None
+    score: float
+    note_accuracy: float
+    timing_accuracy: float
+    strictness: Strictness
+
+
 class UserState(ApiModel):
     """Everything the workflow needs to carry across continue-as-new."""
 
@@ -262,6 +302,9 @@ class UserState(ApiModel):
     guest: bool = False
     # Sight-reading pieces the user has been given, newest first (at most MAX_TUNES).
     tunes: list[Tune] = []
+    # Scored sight-reading performances the user submitted, oldest first (the newest
+    # MAX_SIGHT_READING_RESULTS).
+    sight_reading: list[SightReadingResult] = []
 
 
 class UserWorkflowInput(ApiModel):
@@ -355,3 +398,5 @@ class AbandonTestRequest(ApiModel):
 class HistoryResponse(ApiModel):
     user_name: str
     points: list[HistoryPoint]
+    # Submitted sight-reading scores, oldest first.
+    sight_reading: list[SightReadingResult] = []

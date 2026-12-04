@@ -44,7 +44,7 @@ export function usePlayback(musicxml: string) {
     session.current = current
     setState('loading')
     void Promise.all([scoreNotes(musicxml), loadPiano(current.context)]).then(
-      ([notes, piano]) => {
+      ([{ notes }, piano]) => {
         if (session.current !== current) return
         const { context } = current
         const finish = playNotes(context, piano, notes, context.currentTime + 0.1)
@@ -58,5 +58,10 @@ export function usePlayback(musicxml: string) {
     )
   }, [musicxml, end])
 
-  return { state, toggle }
+  /** Stops playing, if it is. */
+  const stop = useCallback(() => {
+    if (session.current) end(session.current)
+  }, [end])
+
+  return { state, toggle, stop }
 }

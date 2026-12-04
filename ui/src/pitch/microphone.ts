@@ -20,11 +20,17 @@ export function unlockAudio(): void {
   if (sharedContext.state === 'suspended') void sharedContext.resume().catch(() => undefined)
 }
 
+/** The page's audio context for listening (see unlockAudio). */
+export function listeningContext(): AudioContext {
+  sharedContext ??= new AudioContext()
+  return sharedContext
+}
+
 /** Why the microphone couldn't be opened, in words for the player. */
-function describe(error: unknown): string {
+export function describeMicrophoneError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
   if (name === 'NotAllowedError' || name === 'SecurityError')
-    return 'Microphone access was refused. Allow it in your browser settings to answer by playing.'
+    return 'Microphone access was refused. Allow it in your browser settings to play to the app.'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found on this device.'
   if (name === 'NotReadableError') return 'The microphone is in use by another app.'
   return 'Could not start the microphone.'
@@ -59,7 +65,7 @@ export class Microphone {
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       })
     } catch (e) {
-      throw new MicrophoneError(describe(e))
+      throw new MicrophoneError(describeMicrophoneError(e))
     }
     if (this.stopped) {
       this.release()
