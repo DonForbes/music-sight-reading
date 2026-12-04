@@ -141,7 +141,12 @@ export default function App() {
           />
         )}
         {screen.name === 'sight-reading' && (
-          <SightReading grade={user.settings.gradeLevel} onHome={home} onError={handleError} />
+          <SightReading
+            grade={user.settings.gradeLevel}
+            strictness={user.settings.scoringStrictness ?? 'standard'}
+            onHome={home}
+            onError={handleError}
+          />
         )}
         {screen.name === 'results' && <Results result={screen.result} onPlay={play} onHistory={history} />}
         {screen.name === 'history' && (

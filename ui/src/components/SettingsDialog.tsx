@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { GRADE_LEVELS, SCOPE_LABELS, SETTINGS_LIMITS, type Scope, type Settings } from '../api'
+import { GRADE_LEVELS, SCOPE_LABELS, SETTINGS_LIMITS, type Scope, type Settings, type Strictness } from '../api'
+import { STRICTNESS_LABELS } from '../listen/score'
 import { MODE_LABELS, type Mode } from '../theme'
 
 // Standard Material icons: monitor (system), sun (light) and moon (dark).
@@ -109,6 +110,21 @@ export function SettingsDialog({ open, settings, guest, mode, onSave, onModeChan
             {GRADE_LEVELS.map((grade) => (
               <option key={grade} value={grade}>
                 Grade {grade}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>
+            Scoring <small className="muted">(sight-reading pieces)</small>
+          </span>
+          <select
+            value={draft.scoringStrictness ?? 'standard'}
+            onChange={(e) => update('scoringStrictness', e.target.value as Strictness)}
+          >
+            {(Object.entries(STRICTNESS_LABELS) as [Strictness, string][]).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>

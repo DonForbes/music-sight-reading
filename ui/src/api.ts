@@ -1,5 +1,8 @@
 // Typed client for the backend REST API (served under /api).
+import type { Strictness } from './listen/score'
 import { octaveOf } from './pitch/midi'
+
+export type { Strictness }
 
 export type Scope =
   | 'bass_treble'
@@ -29,6 +32,8 @@ export interface Settings {
   gradeLevel: number
   /** A note played on an instrument must be in the written octave, not just have the right name. */
   requireOctave: boolean
+  /** How strictly a sight-reading piece the app listened to is scored. */
+  scoringStrictness: Strictness
 }
 
 export interface Note {
@@ -120,9 +125,33 @@ export interface HistoryPoint {
   averageTimeMs: number
 }
 
+/** A scored sight-reading performance the user submitted. Scores are 0 to 1. */
+export interface SightReadingResult {
+  recordedAt: string
+  name: string
+  runId: string
+  grade: number
+  title: string | null
+  score: number
+  noteAccuracy: number
+  timingAccuracy: number
+  strictness: Strictness
+}
+
+export interface SightReadingSubmission {
+  name: string
+  runId: string
+  score: number
+  noteAccuracy: number
+  timingAccuracy: number
+  strictness: Strictness
+}
+
 export interface HistoryResponse {
   userName: string
   points: HistoryPoint[]
+  /** Oldest first. */
+  sightReading: SightReadingResult[]
 }
 
 export interface Summary {
@@ -266,6 +295,8 @@ export const api = {
   newTune: () => request<Piece>('POST', '/me/tunes/new'),
   openTune: (piece: { name: string; runId: string }) =>
     request<Piece>('POST', '/me/tunes/open', { name: piece.name, runId: piece.runId }),
+  // Keeps a scored performance of one of the user's pieces.
+  submitScore: (submission: SightReadingSubmission) => request<SightReadingResult>('POST', '/me/tunes/score', submission),
 }
 
 const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯', flat: '♭' }
