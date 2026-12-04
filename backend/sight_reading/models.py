@@ -32,7 +32,7 @@ class Scope(StrEnum):
 
 class Strictness(StrEnum):
     """How closely a played sight-reading piece must match the score to score well. The UI applies it
-    (see ui/src/listen/score.ts): a performance scoring about 80% on very lenient scores about 20%
+    (see ui/src/listen/score.ts): a performance scoring about 90% on very lenient scores about 60%
     on expert."""
 
     VERY_LENIENT = "very_lenient"

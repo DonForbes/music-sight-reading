@@ -117,10 +117,10 @@ describe('assess', () => {
 describe('applyStrictness', () => {
   const order: Strictness[] = ['very_lenient', 'lenient', 'standard', 'strict', 'expert']
 
-  it('turns 80% on very lenient into about 20% on expert', () => {
-    const raw = 0.8 ** (1 / STRICTNESS_EXPONENTS.very_lenient)
-    expect(applyStrictness(raw, 'very_lenient')).toBeCloseTo(0.8, 6)
-    expect(applyStrictness(raw, 'expert')).toBeCloseTo(0.2, 6)
+  it('turns 90% on very lenient into about 60% on expert', () => {
+    const raw = 0.9 ** (1 / STRICTNESS_EXPONENTS.very_lenient)
+    expect(applyStrictness(raw, 'very_lenient')).toBeCloseTo(0.9, 6)
+    expect(applyStrictness(raw, 'expert')).toBeCloseTo(0.6, 6)
     expect(applyStrictness(raw, 'standard')).toBeCloseTo(raw, 6)
   })
 
