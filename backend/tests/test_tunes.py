@@ -1,4 +1,5 @@
-"""Sight-reading pieces through the REST API: UserWorkflow calls the composer through Nexus.
+"""Sight-reading pieces through the REST API: UserWorkflow picks pieces through Nexus, and the API
+fetches them with standalone Nexus operations.
 
 Runs on a local Temporal dev server (the time-skipping test server has no Nexus), with
 fake_composer.FakeComposer serving the composer's Nexus operations behind a real endpoint.
@@ -22,7 +23,7 @@ from fake_composer import MUSICXML, FakeComposer
 from sight_reading import api as api_module
 from sight_reading.api import app
 from sight_reading.ratelimit import RateLimiter
-from sight_reading.temporal import TASK_QUEUE, create_worker, workflow_id_for
+from sight_reading.temporal import create_worker, workflow_id_for
 from sight_reading.workflows import UserWorkflow
 
 
@@ -77,6 +78,11 @@ async def open_tune(client: httpx.AsyncClient, piece: dict) -> dict:
     return response.json()
 
 
+async def history_events(stack: Stack, user: str) -> list:
+    handle = stack.client.get_workflow_handle_for(UserWorkflow.run, workflow_id_for(user))
+    return list((await handle.fetch_history()).events)
+
+
 async def test_new_tune_composes_then_shares_the_cache(stack: Stack) -> None:
     async with browser() as first, browser() as second:
         await sign_in(first, "brahms")
@@ -86,8 +92,12 @@ async def test_new_tune_composes_then_shares_the_cache(stack: Stack) -> None:
         assert (new["status"], new["grade"], new["musicxml"]) == ("composing", 5, None)
         # Asking again while it composes returns the same piece instead of starting another.
         assert (await first.post("/api/me/tunes/new")).json()["name"] == new["name"]
-        assert (await open_tune(first, new))["status"] == "composing"
         assert stack.composer.started == 1
+        # Polling it while it composes doesn't touch the user's workflow history.
+        before = len(await history_events(stack, "brahms"))
+        assert (await open_tune(first, new))["status"] == "composing"
+        assert (await open_tune(first, new))["status"] == "composing"
+        assert len(await history_events(stack, "brahms")) == before
 
         stack.composer.finish(new["name"])
         ready = await open_tune(first, new)
@@ -102,6 +112,8 @@ async def test_new_tune_composes_then_shares_the_cache(stack: Stack) -> None:
         )
         handle = stack.client.get_workflow_handle_for(UserWorkflow.run, workflow_id_for("brahms"))
         assert all("score-partwise" not in t.model_dump_json() for t in await handle.query(UserWorkflow.get_tunes))
+        # The score never passes through the user's workflow, so it isn't in its history either.
+        assert not any(b"score-partwise" in event.SerializeToString() for event in await history_events(stack, "brahms"))
 
         # Another user at the same grade is given the cached piece; nothing new is composed.
         await sign_in(second, "schumann")
@@ -166,6 +178,23 @@ async def test_expired_piece(stack: Stack) -> None:
         response = await user.post("/api/me/tunes/open", json={"name": "zzz", "runId": "nope"})
         assert response.status_code == 409
         assert (await user.get("/api/me")).status_code == 200
+
+
+async def test_failed_piece_is_replaced(stack: Stack) -> None:
+    async with browser() as user:
+        await sign_in(user, "mahler")
+        piece = (await user.post("/api/me/tunes/new")).json()
+        stack.composer.fail(piece["name"])
+
+        # Asking for a new piece checks on the one composing, sees it failed, and starts another.
+        again = (await user.post("/api/me/tunes/new")).json()
+        assert again["name"] != piece["name"] and again["status"] == "composing"
+        assert stack.composer.started == 2
+        tunes = (await user.get("/api/me/tunes")).json()
+        assert [(t["name"], t["status"]) for t in tunes] == [(again["name"], "composing"), (piece["name"], "failed")]
+
+        failed = await open_tune(user, piece)
+        assert failed["status"] == "failed" and "NoValidScore" in failed["error"]
 
 
 async def test_open_needs_a_valid_name(stack: Stack) -> None:

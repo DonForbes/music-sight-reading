@@ -3,8 +3,8 @@ import { api, ApiError, type Piece, type Tune } from '../api'
 import { PiecePlayer } from './PiecePlayer'
 import { StatusTicker } from './StatusTicker'
 
-// How often to ask whether a piece being composed is ready. Each check goes through the user's
-// workflow to the composer, so it isn't more frequent than it needs to be.
+// How often to ask whether a piece being composed is ready. Each check is a call from the API to the
+// composer, so it isn't more frequent than it needs to be.
 const POLL_MS = 5000
 
 type ReadyPiece = Piece & { musicxml: string }

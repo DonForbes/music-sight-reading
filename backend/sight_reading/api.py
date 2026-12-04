@@ -1,4 +1,5 @@
-"""REST API used by the UI. Every endpoint maps onto an update or query of UserWorkflow.
+"""REST API used by the UI. Every endpoint maps onto an update, query or signal of UserWorkflow; opening
+a sight-reading piece also calls the composer's Nexus operations directly (standalone operations).
 
 Users sign in with a username and password, with Google, or as a guest identified by a random
 device ID; either way the API then sets a signed session cookie holding their workflow ID, and every /api/me endpoint acts on that
@@ -9,6 +10,7 @@ import asyncio
 import logging
 import math
 import secrets
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -22,6 +24,8 @@ from pydantic import Field
 from starlette.middleware.sessions import SessionMiddleware
 from temporalio.client import (
     Client,
+    NexusClient,
+    NexusOperationFailureError,
     WithStartWorkflowOperation,
     WorkflowHandle,
     WorkflowQueryFailedError,
@@ -53,7 +57,15 @@ from .models import (
     Tune,
     UserWorkflowInput,
 )
-from .composer_service import COMPOSER_NEXUS_ENDPOINT, PIECE_KEEP_DAYS, PIECE_NAME_PATTERN
+from .composer_service import (
+    COMPOSER_NEXUS_ENDPOINT,
+    PIECE_KEEP_DAYS,
+    PIECE_NAME_PATTERN,
+    ComposerService,
+    GetPieceInput,
+    KeepPieceInput,
+    PieceResult,
+)
 from .ratelimit import RateLimiter
 from .summary import summary_view
 from .temporal import (
@@ -65,7 +77,7 @@ from .temporal import (
     guest_workflow_id_for,
     workflow_id_for,
 )
-from .workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow
+from .workflows import LOCKOUT_DURATION, MAX_FAILED_LOGINS, UserWorkflow, opened_from
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -413,13 +425,92 @@ async def get_summary(user: UserDep) -> SummaryResponse:
 
 # ----- sight-reading pieces -----
 #
-# Pieces live in the composer's namespace. The API never reaches it: UserWorkflow's request_piece
-# update calls the composer through Nexus and passes the MusicXML back without keeping it.
+# Pieces live in the composer's namespace, which the API never connects to: everything goes through
+# the composer's Nexus endpoint. UserWorkflow keeps the user's index of pieces and its request_piece
+# update picks a new one. The API fetches the pieces themselves (MusicXML included) with standalone
+# Nexus operations, so no score is ever recorded in the user's workflow history, and tells the
+# workflow what it found with the piece_opened signal. Polling a piece that is still composing
+# writes nothing to that history.
 
 # The UI lists the pieces shown this recently. Each time a piece is shown the composer keeps it this
 # long again, so every piece listed can still be opened. Older ones stay in the user's workflow,
 # so they aren't given them again, but aren't listed.
 RECENT_TUNES = timedelta(days=PIECE_KEEP_DAYS)
+# Each standalone call to the composer's Nexus operations; they answer in a moment.
+NEXUS_TIMEOUT = timedelta(seconds=30)
+
+
+def composer(client: Client) -> NexusClient[ComposerService]:
+    return client.create_nexus_client(service=ComposerService, endpoint=COMPOSER_NEXUS_ENDPOINT)
+
+
+async def get_piece(client: Client, tune: Tune) -> PieceResult | None:
+    """The piece, with its MusicXML once it is ready; None once it has expired."""
+    try:
+        result = await composer(client).execute_operation(
+            ComposerService.get_piece,
+            GetPieceInput(name=tune.name, run_id=tune.run_id),
+            id=f"get-piece-{tune.name}-{uuid.uuid4()}",
+            schedule_to_close_timeout=NEXUS_TIMEOUT,
+        )
+    except NexusOperationFailureError as err:
+        log.warning("Couldn't fetch piece %s: %s", tune.name, err)
+        raise HTTPException(503, "The composer isn't answering; try again in a moment") from err
+    return result.piece
+
+
+async def keep_piece(client: Client, tune: Tune) -> datetime | None:
+    """Asks the composer to keep a piece for another PIECE_KEEP_DAYS; when it will now expire, or
+    None if it couldn't be kept. A failure here never stops the user playing the piece."""
+    try:
+        result = await composer(client).execute_operation(
+            ComposerService.keep_piece,
+            KeepPieceInput(name=tune.name, run_id=tune.run_id, keep_days=PIECE_KEEP_DAYS),
+            id=f"keep-piece-{tune.name}-{uuid.uuid4()}",
+            schedule_to_close_timeout=NEXUS_TIMEOUT,
+        )
+    except NexusOperationFailureError as err:
+        log.warning("Couldn't keep piece %s: %s", tune.name, err)
+        return None
+    # The composer works the expiry out from its own clock: this is the same to within moments.
+    return datetime.now(UTC) + timedelta(days=PIECE_KEEP_DAYS) if result.kept else None
+
+
+def view_of(tune: Tune, error: str | None = None) -> PieceView:
+    """A piece as the user's index last saw it, without its MusicXML."""
+    return PieceView(
+        name=tune.name, run_id=tune.run_id, grade=tune.grade, status=tune.status, created_at=tune.created_at,
+        expires_at=tune.expires_at, title=tune.title, time_signature=tune.time_signature, bars=tune.bars, error=error,
+    )
+
+
+async def open_piece(client: Client, user: WorkflowHandle[UserWorkflow, None], tune: Tune) -> PieceView:
+    """Fetches one of the user's pieces from the composer. A ready piece is about to be played, so it
+    is kept for another week. The user's workflow hears about it when it is played or its status has
+    changed, so polling a piece that is still composing leaves the workflow alone."""
+    piece = await get_piece(client, tune)
+    opened = opened_from(tune, piece)
+    if piece is not None and piece.status == "ready":
+        kept_until = await keep_piece(client, tune)
+        if kept_until is not None:
+            opened.expires_at = max(piece.expires_at, kept_until)
+    if opened.status == "ready" or opened.status != tune.status:
+        await user.signal(UserWorkflow.piece_opened, opened)
+    if piece is None:
+        return view_of(tune.model_copy(update={"status": "expired"}), "This piece has expired and is no longer available.")
+    return PieceView(
+        name=tune.name,
+        run_id=tune.run_id,
+        grade=piece.grade,
+        status=piece.status,
+        created_at=piece.created_at,
+        expires_at=opened.expires_at,
+        title=opened.title,
+        time_signature=opened.time_signature,
+        bars=opened.bars,
+        musicxml=piece.musicxml,
+        error=piece.error,
+    )
 
 
 @app.get("/api/me/tunes")
@@ -430,13 +521,22 @@ async def get_tunes(user: UserDep) -> list[Tune]:
 
 
 @app.post("/api/me/tunes/new")
-async def new_tune(user: UserDep) -> PieceView:
+async def new_tune(user: UserDep, client: ClientDep) -> PieceView:
     """A piece at the user's grade they haven't seen: from the shared cache, or newly composed.
 
     A new piece comes back with status "composing"; the UI then polls /api/me/tunes/open with its
     name and run ID until it is ready. While one is composing, this returns that same piece.
     """
-    return await user.execute_update(UserWorkflow.request_piece, PieceRequest(endpoint=COMPOSER_NEXUS_ENDPOINT))
+    request = PieceRequest(endpoint=COMPOSER_NEXUS_ENDPOINT)
+    tune = await user.execute_update(UserWorkflow.request_piece, request)
+    if tune.status != "ready":
+        return view_of(tune)
+    piece = await open_piece(client, user, tune)
+    if piece.status == "expired":
+        # A cached piece that expired just after it was picked: the workflow now knows, so pick again.
+        tune = await user.execute_update(UserWorkflow.request_piece, request)
+        piece = view_of(tune) if tune.status != "ready" else await open_piece(client, user, tune)
+    return piece
 
 
 class OpenTuneBody(ApiModel):
@@ -445,9 +545,10 @@ class OpenTuneBody(ApiModel):
 
 
 @app.post("/api/me/tunes/open")
-async def open_tune(body: OpenTuneBody, user: UserDep) -> PieceView:
+async def open_tune(body: OpenTuneBody, user: UserDep, client: ClientDep) -> PieceView:
     """One of the user's pieces: its status, and its MusicXML once it is ready."""
-    return await user.execute_update(
-        UserWorkflow.request_piece,
-        PieceRequest(name=body.name, run_id=body.run_id, endpoint=COMPOSER_NEXUS_ENDPOINT),
-    )
+    tunes = await user.query(UserWorkflow.get_tunes)
+    tune = next((t for t in tunes if (t.name, t.run_id) == (body.name, body.run_id)), None)
+    if tune is None:
+        raise HTTPException(409, "That piece isn't one of yours")
+    return await open_piece(client, user, tune)

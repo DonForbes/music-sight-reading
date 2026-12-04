@@ -42,6 +42,11 @@ class FakeComposer:
         piece.info = PieceInfo(title=f"Piece {name}", key_fifths=0, key_mode="major", time_signature="3/4", bars=8)
         piece.musicxml = MUSICXML
 
+    def fail(self, name: str) -> None:
+        piece = self._by_name(name)
+        piece.status = "failed"
+        piece.error = "NoValidScore: the model gave no valid score"
+
     def expire(self, name: str) -> None:
         self.pieces = {key: piece for key, piece in self.pieces.items() if key[0] != name}
 

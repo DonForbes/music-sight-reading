@@ -183,8 +183,9 @@ class Tune(ApiModel):
     """A sight-reading piece the user has been given: the index entry kept in their workflow.
 
     The piece itself, MusicXML included, stays in the composer's PieceWorkflow (piece-<name>, in
-    the music-composer namespace) and is fetched through Nexus each time it is opened. Names are
-    reused once a piece expires, so the run ID identifies the exact piece.
+    the music-composer namespace). The API fetches it through Nexus each time it is opened and
+    reports what it found back with the piece_opened signal. Names are reused once a piece
+    expires, so the run ID identifies the exact piece.
     """
 
     name: str
@@ -201,17 +202,28 @@ class Tune(ApiModel):
 
 
 class PieceRequest(ApiModel):
-    """Input to UserWorkflow.request_piece: a piece the user already has, or (no name) a new one."""
+    """Input to UserWorkflow.request_piece, which picks a new piece for the user."""
 
-    name: str | None = Field(default=None, pattern=r"^[a-z0-9]{3}$")
-    run_id: str | None = Field(default=None, max_length=64)
     # Set by the API from its configuration, not by the UI: workflow code can't read it itself.
     endpoint: str
 
 
+class PieceOpened(ApiModel):
+    """Input to UserWorkflow.piece_opened: what the API found when it fetched one of the user's
+    pieces from the composer. status "ready" means the user is about to play it."""
+
+    name: str
+    run_id: str
+    status: str  # composing, ready, failed or expired
+    expires_at: datetime | None = None
+    title: str | None = None
+    time_signature: str | None = None
+    bars: int | None = None
+
+
 class PieceView(ApiModel):
-    """A piece as the UI sees it. musicxml is set once status is "ready"; it is never stored in the
-    user's workflow."""
+    """A piece as the UI sees it. musicxml is set once status is "ready"; the API fetches it from the
+    composer itself, so it never passes through the user's workflow."""
 
     name: str
     run_id: str
