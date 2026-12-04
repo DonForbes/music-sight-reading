@@ -1,0 +1,6 @@
+Piano samples: Salamander Grand Piano V3, by Alexander Holm.
+Licensed under Creative Commons Attribution 3.0 (CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+Source: https://archive.org/details/SalamanderGrandPianoV3
+These MP3 files are the copies hosted for Tone.js (https://tonejs.github.io/audio/salamander/),
+unchanged: C and F sharp in each octave from C2 to C7. They play the sight-reading pieces
+(ui/src/audio/piano.ts).

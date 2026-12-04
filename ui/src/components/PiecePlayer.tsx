@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Piece } from '../api'
+import { type PlaybackState, usePlayback } from '../audio/usePlayback'
 import { useWakeLock } from '../useWakeLock'
 import { HomeIcon } from './HomeIcon'
 import { ScoreView } from './ScoreView'
@@ -7,6 +8,14 @@ import { ScoreView } from './ScoreView'
 // Like the exam: half a minute to look through the piece, then the screen flashes to say "play".
 const PREPARATION_SECONDS = 30
 const FLASH_MS = 1200
+
+// Each state's icon and words; on a narrow screen the button shows only the icon (see .piece-play-text).
+const PLAY_LABELS: Record<PlaybackState, { icon: string; text: string }> = {
+  idle: { icon: '▶', text: 'Play' },
+  loading: { icon: '…', text: 'Loading' },
+  playing: { icon: '■', text: 'Stop' },
+  failed: { icon: '↻', text: 'Try again' },
+}
 
 type LockableOrientation = ScreenOrientation & {
   lock?: (orientation: 'landscape') => Promise<void>
@@ -53,10 +62,12 @@ interface Props {
   onHome: () => void
 }
 
-/** The piece, full screen with the screen kept on, until the player taps Finished. */
+/** The piece, full screen with the screen kept on, until the player taps Finished. Play (left of
+ * Finished) plays it on the piano. */
 export function PiecePlayer({ piece, onFinished, onHome }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(PREPARATION_SECONDS)
   const [flashing, setFlashing] = useState(false)
+  const playback = usePlayback(piece.musicxml)
   useWakeLock(true)
   useLandscape()
 
@@ -97,9 +108,24 @@ export function PiecePlayer({ piece, onFinished, onHome }: Props) {
         <span className={secondsLeft > 0 ? 'piece-countdown' : 'piece-countdown go'} role="status">
           {secondsLeft > 0 ? `Look through it: ${secondsLeft}s` : 'Play!'}
         </span>
-        <button type="button" className="piece-finished" onClick={onFinished}>
-          Finished
-        </button>
+        <div className="piece-actions">
+          <button
+            type="button"
+            className="piece-play"
+            onClick={playback.toggle}
+            disabled={playback.state === 'loading'}
+            aria-label={PLAY_LABELS[playback.state].text}
+            title={playback.state === 'failed' ? "The piece couldn't be played: tap to try again" : 'Hear the piece on the piano'}
+          >
+            <span aria-hidden="true">{PLAY_LABELS[playback.state].icon}</span>
+            <span className="piece-play-text" aria-hidden="true">
+              {PLAY_LABELS[playback.state].text}
+            </span>
+          </button>
+          <button type="button" className="piece-finished" onClick={onFinished}>
+            Finished
+          </button>
+        </div>
       </header>
       <p className="rotate-hint">Turn your phone sideways for a bigger view</p>
       <ScoreView musicxml={piece.musicxml} />
