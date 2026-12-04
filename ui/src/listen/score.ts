@@ -9,7 +9,7 @@
 //     tempo was to the one marked; only beats whose notes were heard earn credit, so notes not
 //     reached or wrong count against it too.
 // Together they make a raw quality from 0 to 1, which the chosen strictness then bends: a
-// performance scoring about 80% on very lenient scores about 20% on expert.
+// performance scoring about 90% on very lenient scores about 60% on expert.
 import type { Note } from '../audio/piano'
 import { type ChromaFrame, expectedFrames, HOP_SECONDS, isSilent } from './chroma'
 
@@ -24,9 +24,9 @@ export const STRICTNESS_LABELS: Record<Strictness, string> = {
 }
 
 // score = raw ** exponent. Standard shows the raw quality; each step stricter or more lenient
-// multiplies or divides the exponent by the same factor, chosen so that the raw quality scoring 80%
-// on very lenient (0.549) scores 20% on expert: 0.8 ** (2.686 / 0.372) = 0.2.
-const STEP = (Math.log(0.2) / Math.log(0.8)) ** (1 / 4)
+// multiplies or divides the exponent by the same factor, chosen so that the raw quality scoring 90%
+// on very lenient (0.793) scores 60% on expert: 0.9 ** (2.202 / 0.454) = 0.6.
+const STEP = (Math.log(0.6) / Math.log(0.9)) ** (1 / 4)
 export const STRICTNESS_EXPONENTS: Record<Strictness, number> = {
   very_lenient: STEP ** -2,
   lenient: STEP ** -1,
