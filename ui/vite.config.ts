@@ -36,6 +36,13 @@ export default defineConfig({
             handler: 'CacheFirst',
             options: { cacheName: 'verovio', expiration: { maxEntries: 2 } },
           },
+          // The piano samples (about 700 KB, public/piano) aren't precached either: they are cached
+          // the first time a piece is played.
+          {
+            urlPattern: /\/piano\/[\w-]+\.mp3$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'piano', expiration: { maxEntries: 20 } },
+          },
         ],
         // Only the app shell is cached. API responses are per user and must always be fresh, and
         // /api navigations (Google sign-in and its callback) must reach the server, not index.html.
