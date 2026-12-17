@@ -2,9 +2,16 @@ from random import Random
 
 import pytest
 
-from sight_reading.keys import GRADE_KEYS, accidental_in_key, available_keys, pick_key_signature
+from sight_reading.keys import GRADE_KEYS, LEGACY_GRADE_KEYS, accidental_in_key, available_keys, pick_key_signature
 from sight_reading.models import Answer, Note, Scope, Settings
 from sight_reading.notes import EXCLUDED_SPELLINGS, SCOPE_RANGES, is_correct, midi_for, pick_notes, recorded_answer
+
+
+def key_with(fifths: int):
+    """A key with this many sharps (or flats, if negative); six only exist in the legacy table, for
+    tests started before it changed."""
+    tables = (GRADE_KEYS, LEGACY_GRADE_KEYS)
+    return next(k for table in tables for keys in table.values() for k in keys if k.fifths == fifths)
 
 
 @pytest.mark.parametrize(
@@ -90,13 +97,22 @@ def test_keys_come_from_the_users_grade_and_below() -> None:
         ("G", "natural", "minor"),
         ("B", "flat", "major"),
         ("E", "flat", "major"),
-        ("C", "natural", "minor"),
     }
-    # Grades 6 to 8 add no new scales.
+    # Grades 4 and 7 add no new scales; grade 8 completes the table.
     both = Settings(include_sharps=True, include_flats=True)
-    every_key = [k for keys in GRADE_KEYS.values() for k in keys if k.fifths]
-    assert available_keys(both.model_copy(update={"grade_level": 8})) == every_key
-    assert available_keys(both.model_copy(update={"grade_level": 5})) == every_key
+    at = lambda grade: available_keys(both.model_copy(update={"grade_level": grade}))  # noqa: E731
+    assert at(4) == at(3) and at(7) == at(6)
+    assert at(8) == [k for keys in GRADE_KEYS.values() for k in keys if k.fifths]
+    assert max(abs(k.fifths) for k in at(8)) == 5
+
+
+def test_tests_started_before_the_new_table_keep_the_old_scales() -> None:
+    names = lambda keys: {(k.tonic, k.tonic_accidental, k.mode) for k in keys}  # noqa: E731
+    grade_3 = Settings(grade_level=3, include_flats=True)
+    assert ("C", "natural", "minor") in names(available_keys(grade_3, legacy=True))
+    assert ("C", "natural", "minor") not in names(available_keys(grade_3))
+    seed = Random(7)
+    assert pick_key_signature(grade_3, Random(7), legacy=True) == pick_key_signature(grade_3, seed, legacy=True)
 
 
 def test_only_sharp_or_flat_keys_as_selected() -> None:
@@ -111,7 +127,7 @@ def test_only_sharp_or_flat_keys_as_selected() -> None:
     [(1, "F", ""), (3, "FCG", ""), (6, "FCGDAE", ""), (-1, "", "B"), (-4, "", "BEAD"), (-6, "", "BEADGC")],
 )
 def test_accidental_in_key(fifths: int, sharps: str, flats: str) -> None:
-    key = next(k for keys in GRADE_KEYS.values() for k in keys if k.fifths == fifths)
+    key = key_with(fifths)
     for letter in "ABCDEFG":
         expected = "sharp" if letter in sharps else "flat" if letter in flats else "natural"
         assert accidental_in_key(key, letter) == expected, letter
@@ -129,7 +145,7 @@ def test_notes_follow_the_key_signature(seed: int) -> None:
 
 @pytest.mark.parametrize(("fifths", "skipped"), [(6, "E"), (-6, "C")])
 def test_keys_with_odd_spellings_skip_those_notes(fifths: int, skipped: str) -> None:
-    key = next(k for keys in GRADE_KEYS.values() for k in keys if k.fifths == fifths)
+    key = key_with(fifths)
     settings = Settings(num_questions=20, scope=Scope.ALL)
     letters = {n.letter for seed in range(10) for n in pick_notes(settings, Random(seed), key)}
     assert letters == set("ABCDEFG") - {skipped}

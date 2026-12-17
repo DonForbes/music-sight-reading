@@ -13,7 +13,7 @@ with workflow.unsafe.imports_passed_through():
     from pydantic_ai.exceptions import UnexpectedModelBehavior
 
     from .agent import composer_agent, grade_brief
-    from .grades import GRADE_SPECS, keys_for
+    from .grades import GRADE_TABLE_PATCH, keys_for, time_signatures_for
     from .themes import THEMES
     from .models import ComposedPiece, ComposeRequest, PieceRequest, PieceResult, PieceStatus
     from .musicxml import validate_musicxml
@@ -50,15 +50,19 @@ class PieceWorkflow(PydanticAIWorkflow):
         workflow.upsert_memo(
             {"grade": request.grade, "created_at": self._created_at.isoformat(), "status": PieceStatus.COMPOSING.value}
         )
+        # Pieces started before the current grade tables replay with the ones they were composed under:
+        # otherwise their scores could fail validation on replay and the agent would ask for another.
+        legacy = not workflow.patched(GRADE_TABLE_PATCH)
         rng = workflow.random()
-        key = rng.choice(keys_for(request.grade))
+        key = rng.choice(keys_for(request.grade, legacy))
         compose = ComposeRequest(
             grade=request.grade,
             name=request.name,
             key_name=key.name,
             key_fifths=key.fifths,
             key_mode=key.mode,
-            time_signature=rng.choice(GRADE_SPECS[request.grade].time_signatures),
+            time_signature=rng.choice(time_signatures_for(request.grade, legacy)),
+            legacy_grade_table=legacy,
             theme=rng.choice(THEMES),
             avoid_titles=request.avoid_titles,
         )
@@ -92,7 +96,7 @@ class PieceWorkflow(PydanticAIWorkflow):
                 continue
             # The output validator has already checked the score; this reads its details back out.
             return ComposedPiece(
-                info=validate_musicxml(result.output, request.grade),
+                info=validate_musicxml(result.output, request.grade, request.legacy_grade_table),
                 musicxml=result.output,
                 model=result.response.model_name or "unknown",
             )

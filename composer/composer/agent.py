@@ -16,7 +16,7 @@ from temporalio.common import RetryPolicy
 from temporalio.workflow import ActivityConfig
 
 from . import config
-from .grades import GRADE_SPECS, keys_for
+from .grades import GRADE_SPECS, keys_for, time_signatures_for
 from .models import ComposeRequest
 from .musicxml import extract_musicxml, validate_musicxml
 
@@ -111,8 +111,8 @@ def grade_brief(request: ComposeRequest) -> str:
         lines += [f"- (grade {grade}) {feature}" for feature in GRADE_SPECS[grade].features]
     lines += [
         "",
-        f"Keys used up to this grade: {', '.join(key.name for key in keys_for(request.grade))}.",
-        f"Time signatures used at this grade: {', '.join(spec.time_signatures)}.",
+        f"Keys used up to this grade: {', '.join(key.name for key in keys_for(request.grade, request.legacy_grade_table))}.",
+        f"Time signatures used at this grade: {', '.join(time_signatures_for(request.grade, request.legacy_grade_table))}.",
         "Avoid anything introduced only at a later grade.",
     ]
     return "\n".join(lines)
@@ -139,7 +139,7 @@ def build_agent(model: Model | str) -> Agent[ComposeRequest, str]:
     def check_score(ctx: RunContext[ComposeRequest], output: str) -> str:
         try:
             xml = extract_musicxml(output)
-            info = validate_musicxml(xml, ctx.deps.grade)
+            info = validate_musicxml(xml, ctx.deps.grade, ctx.deps.legacy_grade_table)
         except ValueError as err:
             raise ModelRetry(str(err)) from err
         taken = {title.strip().casefold() for title in ctx.deps.avoid_titles}

@@ -77,6 +77,24 @@ def test_time_signature_must_suit_the_grade():
         validate_musicxml(score(bars), grade=1)
 
 
+def test_six_eight_starts_at_grade_four():
+    bar = note("C", 4, 3, "half", 1, 1) + "<backup><duration>3</duration></backup>" + note("C", 3, 3, "half", 2, 5)
+    bars = [measure(1, bar, attributes(beats=6, beat_type=8))] + [measure(n, bar) for n in range(2, 9)]
+    with pytest.raises(InvalidScore, match="Time signature 6/8 is not used at grade 3"):
+        validate_musicxml(score(bars), grade=3)
+    assert validate_musicxml(score(bars), grade=4).time_signature == "6/8"
+    # A piece started under the old tables, where 6/8 came in at grade 3, still passes on replay.
+    assert validate_musicxml(score(bars), grade=3, legacy_grade_table=True).time_signature == "6/8"
+
+
+def test_keys_moved_by_the_new_table_still_pass_for_legacy_pieces():
+    # A major (3 sharps) is grade 3 now, grade 2 before.
+    with pytest.raises(InvalidScore, match="Grade 2 pieces must be in one of these keys"):
+        validate_musicxml(grade_one_score(bars=6, fifths=3), grade=2)
+    assert validate_musicxml(grade_one_score(bars=6, fifths=3), grade=2, legacy_grade_table=True).key_fifths == 3
+    assert validate_musicxml(grade_one_score(bars=8, fifths=3), grade=3).key_fifths == 3
+
+
 def test_piano_needs_two_staves():
     right = "".join(note(step, 4, 1, "quarter", 1, 1) for step in "CDEF")
     bars = [measure(1, right, attributes(staves=1))] + [measure(n, right) for n in (2, 3, 4)]

@@ -78,6 +78,15 @@ def test_brief_includes_earlier_grades_and_the_request():
     assert "(grade 1) Each hand stays in one five-finger position" in brief
     assert "(grade 3) Pairs of semiquavers" in brief
     assert "(grade 4)" not in brief
+    # The current table: Initial and grade 1 to 3 keys, and 3/8 but not 6/8 yet.
+    assert "Keys used up to this grade: C, Dm, G, F, Am, D, Em, Gm, A, B♭, E♭, Bm." in brief
+    assert "Time signatures used at this grade: 4/4, 2/4, 3/4, 3/8." in brief
+
+
+def test_brief_for_a_legacy_piece_uses_the_old_tables():
+    brief = grade_brief(REQUEST.model_copy(update={"grade": 3, "legacy_grade_table": True}))
+    assert "Keys used up to this grade: C, G, F, Am, Dm, D, A, Em, Gm, B♭, E♭, Bm, Cm." in brief
+    assert "Time signatures used at this grade: 2/4, 3/4, 4/4, 3/8, 6/8." in brief
 
 
 def test_brief_gives_the_theme_and_the_titles_to_avoid():

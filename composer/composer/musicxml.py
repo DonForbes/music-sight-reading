@@ -8,7 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-from .grades import GRADE_SPECS, keys_for
+from .grades import GRADE_SPECS, keys_for, time_signatures_for
 from .models import PieceInfo
 
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
@@ -36,9 +36,13 @@ def _beats(text: str | None) -> int:
     return sum(int(part) for part in (text or "").split("+"))
 
 
-def validate_musicxml(xml: str, grade: int) -> PieceInfo:
-    """Return what the score contains, or raise InvalidScore listing every problem found."""
+def validate_musicxml(xml: str, grade: int, legacy_grade_table: bool = False) -> PieceInfo:
+    """Return what the score contains, or raise InvalidScore listing every problem found.
+
+    legacy_grade_table checks keys and time signatures against the tables a piece started before
+    GRADE_TABLE_PATCH was composed under (see grades.py)."""
     spec = GRADE_SPECS[grade]
+    allowed_times = time_signatures_for(grade, legacy_grade_table)
     try:
         root = ET.fromstring(xml)
     except ET.ParseError as err:
@@ -139,16 +143,16 @@ def validate_musicxml(xml: str, grade: int) -> PieceInfo:
     elif not {"1", "2"} <= used_staves:
         errors.append("Put notes on both staves, marking each note with <staff>1</staff> or <staff>2</staff>.")
 
-    allowed_keys = keys_for(grade)
+    allowed_keys = keys_for(grade, legacy_grade_table)
     if fifths is not None and not any(
         key.fifths == fifths and (mode is None or key.mode == mode) for key in allowed_keys
     ):
         names = ", ".join(key.name for key in allowed_keys)
         errors.append(f"Grade {grade} pieces must be in one of these keys: {names}.")
-    if disallowed := sorted(times_used - set(spec.time_signatures)):
+    if disallowed := sorted(times_used - set(allowed_times)):
         errors.append(
             f"Time signature {', '.join(disallowed)} is not used at grade {grade}; "
-            f"choose from {', '.join(spec.time_signatures)}."
+            f"choose from {', '.join(allowed_times)}."
         )
 
     if errors:
