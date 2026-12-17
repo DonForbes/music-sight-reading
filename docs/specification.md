@@ -46,16 +46,18 @@ As well as pressing a button, the user can answer by playing the note on an inst
 - Transposing instruments (B♭ clarinet, trumpet) are not supported, as the pitch they sound is not the note written.
 
 ## Table of scales used for each grade.
-| Grade | New major scales | New minor scales |
-|---|---|---|
-| 1 | C, G, F | A, D |
-| 2 | D, A | E, G |
-| 3 | B♭, E♭ | B, C |
-| 4 | B, F♯, A♭ | F♯, F |
-| 5 | E, D♭ | C♯, G♯, E♭, B♭ |
-| 6 | none | none |
-| 7 | none | none |
-| 8 | none | none |
+Grade 1 also covers the Initial level below it (C major and D minor, in 4/4 and 2/4). The same table sets the keys of the note game's key signatures and of sight-reading pieces. Tests and pieces started before this table replay with the scales they started with (the `grade-keys-2026-12` and `grade-table-2026-12` patches).
+
+| Level | New major scales | New minor scales | Key signatures | New time signatures (pieces) |
+|---|---|---|---|---|
+| 1 (with Initial) | C, G, F | D, A | none; 1♯; 1♭ | 4/4, 2/4, 3/4 |
+| 2 | D | E, G | 2♯; 1♯; 2♭ | none |
+| 3 | A, B♭, E♭ | B | 3♯; 2♭; 3♭; 2♯ | 3/8 |
+| 4 | none | none | — | 6/8 |
+| 5 | E, A♭ | F♯, C | 4♯; 4♭; 3♯; 3♭ | none |
+| 6 | none | C♯, F | 4♯; 4♭ | 9/8, 5/8, 5/4 |
+| 7 | none | none | — | 7/8, 7/4 |
+| 8 | B, D♭ | none | 5♯; 5♭ | 12/8 |
 
 When running a test where the user will be shown some sharps please use the key signature of one of the scales that include sharps to define the notes that are sharpened.  The key signature can be selected at random but should remain consistent throught the test.  The key signature can be selected from the selected grade level of the user and can  use any scale from that grade or the lower ones.  eg. If the user is grade 3 then use the scales from grade 1, 2 & 3 to select the key signature.
 
@@ -312,13 +314,14 @@ The grade limits paraphrase the usual progression of ABRSM sight-reading tests. 
 
 | Grade | Bars | Time signatures |
 |---|---|---|
-| 1 | 4 | 2/4, 3/4, 4/4 |
-| 2 | 4 to 6 | 2/4, 3/4, 4/4 |
-| 3 | 6 to 8 | adds 3/8, 6/8 |
-| 4 | 8 | as grade 3 |
-| 5 | 8 | adds 9/8, 2/2 |
-| 6 | 8 | adds 12/8, 5/4 |
-| 7, 8 | 8 | adds 5/8, 7/8 |
+| 1 | 4 | 4/4, 2/4, 3/4 |
+| 2 | 4 to 6 | as grade 1 |
+| 3 | 6 to 8 | adds 3/8 |
+| 4 | 8 | adds 6/8 |
+| 5 | 8 | as grade 4 |
+| 6 | 8 | adds 9/8, 5/8, 5/4 |
+| 7 | 8 | adds 7/8, 7/4 |
+| 8 | 8 | adds 12/8 |
 
 The keys are those of [the table of scales](#table-of-scales-used-for-each-grade): each grade can use its own keys and those of the grades below it.
 

@@ -54,6 +54,9 @@ class ComposeRequest(BaseModel):
     # What the piece is about: its title and character come from it (see themes.py).
     theme: str = ""
     avoid_titles: list[str] = []
+    # Whether the piece was started under the grade tables before GRADE_TABLE_PATCH (see grades.py);
+    # its prompt and validation then use those tables.
+    legacy_grade_table: bool = False
 
 
 class PieceInfo(BaseModel):

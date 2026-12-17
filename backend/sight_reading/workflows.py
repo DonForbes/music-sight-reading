@@ -37,7 +37,7 @@ with workflow.unsafe.imports_passed_through():
         UserState,
         UserWorkflowInput,
     )
-    from .keys import pick_key_signature
+    from .keys import GRADE_KEYS_PATCH, pick_key_signature
     from .notes import answer_for, is_correct, pick_notes, recorded_answer
     from .composer_service import (
         PIECE_KEEP_DAYS,
@@ -207,8 +207,13 @@ class UserWorkflow:
 
         settings = self._state.settings
         rng = workflow.random()
-        # Tests started before this patch picked accidentals at random; replay them that way.
-        key = pick_key_signature(settings, rng) if workflow.patched("key-signatures") else None
+        # Tests started before this patch picked accidentals at random; replay them that way. Those
+        # started before GRADE_KEYS_PATCH picked from the old scales per grade, so they replay with them.
+        key = (
+            pick_key_signature(settings, rng, legacy=not workflow.patched(GRADE_KEYS_PATCH))
+            if workflow.patched("key-signatures")
+            else None
+        )
         self._state.tests_started += 1
         test = ActiveTest(
             test_id=f"test-{self._state.tests_started}",
