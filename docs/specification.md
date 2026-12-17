@@ -312,18 +312,20 @@ The piece is written by an agent built with [Pydantic AI](https://ai.pydantic.de
 
 The grade limits paraphrase the usual progression of ABRSM sight-reading tests. They are not ABRSM's text, so check them against the current syllabus.
 
-| Grade | Bars | Time signatures |
-|---|---|---|
-| 1 | 4 | 4/4, 2/4, 3/4 |
-| 2 | 4 to 6 | as grade 1 |
-| 3 | 6 to 8 | adds 3/8 |
-| 4 | 8 | adds 6/8 |
-| 5 | 8 | as grade 4 |
-| 6 | 8 | adds 9/8, 5/8, 5/4 |
-| 7 | 8 | adds 7/8, 7/4 |
-| 8 | 8 | adds 12/8 |
+Each piece is in one key and one time signature, picked at random from those its grade allows. A grade allows **its own key signatures and time signatures and all those of the grades below it**: a grade 5 piece may be in any key from grades 1 to 5, so anything from no sharps or flats up to four of either. The validator rejects a score in any other key or time signature.
 
-The keys are those of [the table of scales](#table-of-scales-used-for-each-grade): each grade can use its own keys and those of the grades below it.
+| Grade | Bars | Key signatures added at this grade | Most sharps / flats in the key signature | Time signatures |
+|---|---|---|---|---|
+| 1 (with Initial) | 4 | none: C major, A minor · 1♯: G major · 1♭: F major, D minor | 1♯ / 1♭ | 4/4, 2/4, 3/4 |
+| 2 | 4 to 6 | 1♯: E minor · 2♯: D major · 2♭: G minor | 2♯ / 2♭ | as grade 1 |
+| 3 | 6 to 8 | 2♯: B minor · 3♯: A major · 2♭: B♭ major · 3♭: E♭ major | 3♯ / 3♭ | adds 3/8 |
+| 4 | 8 | none | 3♯ / 3♭ | adds 6/8 |
+| 5 | 8 | 3♯: F♯ minor · 4♯: E major · 3♭: C minor · 4♭: A♭ major | 4♯ / 4♭ | as grade 4 |
+| 6 | 8 | 4♯: C♯ minor · 4♭: F minor | 4♯ / 4♭ | adds 9/8, 5/8, 5/4 |
+| 7 | 8 | none | 4♯ / 4♭ | adds 7/8, 7/4 |
+| 8 | 8 | 5♯: B major · 5♭: D♭ major | 5♯ / 5♭ | adds 12/8 |
+
+The sharps and flats limit the **key signature**. Notes inside the piece may still carry their own accidentals where the grade allows them: at grade 1 only the raised leading note in a minor key, from grade 3 chromatic passing notes, and more chromatic writing from grade 5. The keys are the same as in [the table of scales](#table-of-scales-used-for-each-grade), which the note game uses too.
 
 ## Composer configuration
 
