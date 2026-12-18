@@ -4,6 +4,7 @@ import {
   ApiError,
   NetworkError,
   type AuthConfig,
+  type KeySignatureChoice,
   type KeyTestResult,
   type LoginResult,
   type Settings,
@@ -27,7 +28,7 @@ type Screen =
   | { name: 'game'; run: number }
   | { name: 'results'; result: TestResult }
   | { name: 'key-game'; run: number }
-  | { name: 'key-results'; result: KeyTestResult }
+  | { name: 'key-results'; result: KeyTestResult; choices: KeySignatureChoice[] }
   | { name: 'history'; game?: HistoryGame }
   | { name: 'sight-reading' }
 
@@ -167,9 +168,9 @@ export default function App() {
         {screen.name === 'key-game' && (
           <KeyGame
             key={screen.run}
-            onComplete={(result) => {
+            onComplete={(result, choices) => {
               if (result.recorded) setUser({ ...user, hasHistory: true })
-              setScreen({ name: 'key-results', result })
+              setScreen({ name: 'key-results', result, choices })
             }}
             onQuit={home}
             onError={handleError}
@@ -178,6 +179,7 @@ export default function App() {
         {screen.name === 'key-results' && (
           <KeyResults
             result={screen.result}
+            choices={screen.choices}
             onPlay={playKeys}
             onHistory={() => setScreen({ name: 'history', game: 'keys' })}
           />
