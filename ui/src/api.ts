@@ -108,6 +108,69 @@ export interface TestResult {
   recorded: boolean
 }
 
+// ----- Name the Key -----
+
+/** One answer button: a key signature and the keys it is at the player's grade or below (major first). */
+export interface KeySignatureChoice {
+  fifths: number
+  keys: KeySignature[]
+}
+
+export interface KeyQuestion {
+  index: number
+  /** The key whose signature is shown; any key with the same signature is the right answer. */
+  key: KeySignature
+}
+
+export interface KeyTestSession {
+  testId: string
+  startedAt: string
+  questionTimeoutSeconds: number
+  /** In the order to show them: no signature, then sharps, then flats. */
+  choices: KeySignatureChoice[]
+  questions: KeyQuestion[]
+}
+
+export interface AnsweredKeyQuestion {
+  index: number
+  key: KeySignature
+  answerFifths: number
+  correct: boolean
+  elapsedMs: number
+}
+
+export interface KeyTestResult {
+  testId: string
+  startedAt: string
+  completedAt: string
+  outcome: 'completed' | 'timed_out' | 'abandoned'
+  totalQuestions: number
+  questions: AnsweredKeyQuestion[]
+  accuracy: number
+  averageTimeMs: number
+  recorded: boolean
+}
+
+export interface KeyAnswerResult {
+  questionIndex: number
+  correct: boolean
+  correctFifths: number
+  testComplete: boolean
+  result: KeyTestResult | null
+}
+
+/** A key signature in words: "No sharps or flats", "1 sharp", "3 flats". */
+export function signatureLabel(fifths: number): string {
+  if (fifths === 0) return 'No sharps or flats'
+  const count = Math.abs(fifths)
+  return `${count} ${fifths > 0 ? 'sharp' : 'flat'}${count === 1 ? '' : 's'}`
+}
+
+/** A key signature in symbols: "♮", "1♯", "3♭". */
+export function signatureSymbol(fifths: number): string {
+  return fifths === 0 ? '♮' : `${Math.abs(fifths)}${fifths > 0 ? '♯' : '♭'}`
+}
+
 export interface AnswerResult {
   questionIndex: number
   correct: boolean
@@ -152,6 +215,8 @@ export interface HistoryResponse {
   points: HistoryPoint[]
   /** Oldest first. */
   sightReading: SightReadingResult[]
+  /** Name the Key tests, as points is for Name the Note. */
+  keyPoints: HistoryPoint[]
 }
 
 export interface Summary {
@@ -288,6 +353,16 @@ export const api = {
       elapsedMs: Math.round(elapsedMs),
     }),
   abandonTest: (testId: string) => request<TestResult>('POST', `/me/tests/${encodeURIComponent(testId)}/abandon`),
+  startKeyTest: () =>
+    request<KeyTestSession>('POST', '/me/key-tests', { utcOffsetMinutes: -new Date().getTimezoneOffset() }),
+  submitKeyAnswer: (testId: string, questionIndex: number, fifths: number, elapsedMs: number) =>
+    request<KeyAnswerResult>('POST', `/me/key-tests/${encodeURIComponent(testId)}/answers`, {
+      questionIndex,
+      fifths,
+      elapsedMs: Math.round(elapsedMs),
+    }),
+  abandonKeyTest: (testId: string) =>
+    request<KeyTestResult>('POST', `/me/key-tests/${encodeURIComponent(testId)}/abandon`),
   history: () => request<HistoryResponse>('GET', '/me/history'),
   summary: () => request<Summary>('GET', '/me/summary'),
   tunes: () => request<Tune[]>('GET', '/me/tunes'),

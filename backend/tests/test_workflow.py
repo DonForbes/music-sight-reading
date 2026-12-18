@@ -28,6 +28,7 @@ from sight_reading.models import (
     Settings,
     StartTestRequest,
     SubmitAnswerRequest,
+    SubmitKeyAnswerRequest,
     UserWorkflowInput,
 )
 from sight_reading.keys import accidental_in_key
@@ -396,3 +397,88 @@ async def test_password_survives_continue_as_new(client: Client) -> None:
         pytest.fail("workflow did not continue as new")
     assert (await latest.execute_update(UserWorkflow.password_challenge)).password_hash == "hash-m"
     assert (await attempt(latest, False)).attempts_remaining == MAX_FAILED_LOGINS - 2
+
+
+# ----- Name the Key -----
+
+
+async def key_answer(handle: WorkflowHandle, test_id: str, index: int, fifths: int, elapsed_ms: int = 1500):
+    return await handle.execute_update(
+        UserWorkflow.submit_key_answer,
+        SubmitKeyAnswerRequest(test_id=test_id, question_index=index, fifths=fifths, elapsed_ms=elapsed_ms),
+    )
+
+
+async def test_name_the_key_is_recorded_in_its_own_history(client: Client) -> None:
+    _, handle = await login(client, "byrd")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=4, grade_level=3))
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    assert len(session.questions) == 4
+    assert [c.fifths for c in session.choices] == [0, 1, 2, 3, -1, -2, -3]
+
+    first = await key_answer(handle, session.test_id, 0, session.questions[0].key.fifths, elapsed_ms=1000)
+    assert first.correct and not first.test_complete
+    wrong = (session.questions[1].key.fifths + 1) % 4
+    second = await key_answer(handle, session.test_id, 1, wrong, elapsed_ms=3000)
+    assert not second.correct and second.correct_fifths == session.questions[1].key.fifths
+    for q in session.questions[2:]:
+        last = await key_answer(handle, session.test_id, q.index, q.key.fifths, elapsed_ms=2000)
+    assert last.test_complete and last.result is not None
+    assert last.result.accuracy == 0.75 and last.result.average_time_ms == 2000
+
+    history = await handle.query(UserWorkflow.get_history)
+    [point] = history.key_points
+    assert (point.tests, point.questions_answered, point.accuracy) == (1, 4, 0.75)
+    # Name the Note's history is untouched.
+    assert history.points == []
+
+
+async def test_name_the_key_relative_minor_counts(client: Client) -> None:
+    _, handle = await login(client, "tallis")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=20, grade_level=2))
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    minor = next(q for q in session.questions if q.key.mode == "minor" and q.key.fifths != 0)
+    for q in session.questions[: minor.index]:
+        await key_answer(handle, session.test_id, q.index, q.key.fifths)
+    # The signature is the answer: E minor's one sharp is G major's too.
+    assert (await key_answer(handle, session.test_id, minor.index, minor.key.fifths)).correct
+
+
+async def test_name_the_key_times_out_like_name_the_note(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "purcell")
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    for q in session.questions[:2]:
+        await key_answer(handle, session.test_id, q.index, q.key.fifths)
+    await env.sleep(timedelta(seconds=Settings().question_timeout_seconds + 10))
+    history = await handle.query(UserWorkflow.get_history)
+    [point] = history.key_points
+    assert point.questions_answered == 2 and point.accuracy == 1
+
+
+async def test_name_the_key_abandon_and_out_of_order(client: Client) -> None:
+    _, handle = await login(client, "gibbons")
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    with pytest.raises(WorkflowUpdateFailedError):
+        await key_answer(handle, session.test_id, 1, 0)
+    result = await handle.execute_update(UserWorkflow.abandon_key_test, AbandonTestRequest(test_id=session.test_id))
+    assert not result.recorded
+    assert (await handle.query(UserWorkflow.get_history)).key_points == []
+
+
+async def test_name_the_key_history_survives_continue_as_new(client: Client) -> None:
+    _, handle = await login(client, "dowland")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=3))
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    for q in session.questions:
+        await key_answer(handle, session.test_id, q.index, q.key.fifths)
+
+    first_run = (await handle.describe()).run_id
+    await handle.signal(UserWorkflow.force_continue_as_new)
+    latest = client.get_workflow_handle_for(UserWorkflow.run, handle.id)
+    for _ in range(50):
+        if (await latest.describe()).run_id != first_run:
+            break
+        await asyncio.sleep(0.1)
+    assert (await latest.describe()).run_id != first_run
+    [point] = (await latest.query(UserWorkflow.get_history)).key_points
+    assert point.tests == 1 and point.accuracy == 1

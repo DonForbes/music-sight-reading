@@ -188,6 +188,15 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 
+## Name the Key
+
+**Name the key** on the home screen shows a grand staff (treble and bass joined by a brace) with a key signature on both staves, and the player taps the signature among the buttons below.
+
+- **The questions** come from the keys of the player's grade and every grade below it (`gradeLevel` in Settings), the same table Name the Note uses for its key signatures (`backend/sight_reading/keys.py`), whatever the sharps and flats settings. Every signature comes up before any repeats, the same one never comes twice in a row, and each question shows one of that signature's keys.
+- **The buttons** are cumulative: one for each key signature at the grade or below, in the order no signature, then sharps, then flats. Each shows the signature (e.g. `1♯`) and the keys it is at that grade (`G major · E minor`). A major key and its relative minor share a signature, and the stave alone can't tell them apart, so the signature is the answer.
+- **Like Name the Note:** the number of questions and the question time-out come from Settings, each answer is timed from when the staves are drawn, the right answer shows for a moment, and the results list each key shown, the answer and its time. A test cut short with one answer or fewer isn't recorded.
+- **History** keeps its own record (`key_history`, rolled up into days and weeks on continue-as-new like Name the Note's), so its accuracy and speed are charted on their own. A selector at the top of **Historical results** shows one game at a time: Name the Note, Name the Key or Sight reading.
+
 ## Sight reading
 
 **Sight Reading** on the home screen offers the pieces the user has played in the last 7 days, or a new one at their grade (`gradeLevel` in Settings). Older pieces stay in the user's workflow, so they are never given again, but aren't listed.
@@ -253,7 +262,10 @@ The UI calls these endpoints. The `/api/me` endpoints act on the signed-in user'
 | `POST /api/me/tests`                           | update `start_test` (returns all the notes)                                          |
 | `POST /api/me/tests/{testId}/answers`          | update `submit_answer` (checks it, returns result)                                   |
 | `POST /api/me/tests/{testId}/abandon`          | update `abandon_test`                                                                |
-| `GET /api/me/history`                          | query `get_history` (note tests, and submitted sight-reading scores)                 |
+| `POST /api/me/key-tests`                       | update `start_key_test` (Name the Key: the questions and the answer buttons)          |
+| `POST /api/me/key-tests/{testId}/answers` `{questionIndex, fifths, elapsedMs}` | update `submit_key_answer`                          |
+| `POST /api/me/key-tests/{testId}/abandon`      | update `abandon_key_test`                                                            |
+| `GET /api/me/history`                          | query `get_history` (Name the Note tests, Name the Key tests as `keyPoints`, and submitted sight-reading scores) |
 | `GET /api/me/tunes`                            | query `get_tunes` (the sight-reading pieces played in the last 7 days)               |
 | `POST /api/me/tunes/new`                       | update `request_piece`, which calls the composer's Nexus operations `get_piece` (metadata only, if a piece is composing), `find_piece` or `start_piece`; then, for a ready piece, as for `open` |
 | `POST /api/me/tunes/open` `{name, runId}`      | query `get_tunes` (is it the user's?), standalone Nexus `get_piece` (returns the MusicXML once ready), then, once ready, standalone `keep_piece` and signal `piece_opened` |
@@ -282,7 +294,7 @@ Other status codes:
   - See [the specification](docs/specification.md#how-a-password-sign-in-works).
 - **Tests.** `start_test` picks the notes with `workflow.random()`, so they are the same on replay. `submit_answer` scores each answer and the UI shows the result for 1 second. The last answer returns the full result: each question, its time, and a tick or cross.
 - **Timers.** The main loop waits on one deadline:
-  - During a test, the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
+  - During a test (Name the Note or Name the Key), the deadline is the question time-out. A test that times out is closed. It is thrown away if one question or fewer was answered; otherwise accuracy and average time are calculated over the answered questions.
   - Between tests, the deadline is the history-retention period. Every update resets it. If it expires, the workflow completes.
 - **Sight-reading pieces.** The user's workflow keeps an index of the pieces they have been given (`tunes`, most recently shown first, at most 50), each identified by its piece name and the piece workflow's run ID, since names are reused once a piece expires. The pieces themselves live in the `music-composer` namespace. The `request_piece` update picks new ones through Nexus and the `piece_opened` signal keeps the entries current. The MusicXML never passes through the workflow: the API fetches it with standalone Nexus operations. See [Sight reading](#sight-reading).
 - **Sight-reading scores.** Each submitted score (`sight_reading`: when, which piece, its grade and title, the score, notes, timing and strictness) is kept for the History chart, the newest 500, and carried over on continue-as-new.
