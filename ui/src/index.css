@@ -160,6 +160,10 @@ select {
   justify-content: flex-end;
 }
 
+.row.center {
+  justify-content: center;
+}
+
 /* ----- layout ----- */
 
 .header {
