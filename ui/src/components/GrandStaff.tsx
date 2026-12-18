@@ -15,6 +15,17 @@ const MAX_SCALE = 1.8
 // logical width, so the note and clefs keep their size while the staff is shorter.
 const WIDTH_TRIM_PX = 30
 
+// A key signature alone (Name the Key) needs no room for ledger lines. It is laid out tight, in
+// logical units (a stave space is 10), with room for the treble clef and the highest sharps above
+// the top line and the lowest flats below the bottom one; once drawn, the picture is cropped to
+// what was actually drawn plus a margin in screen pixels, so the margin is the same for every key
+// and size: with the card's 0.5rem padding the music sits about 0.4 cm from its edge.
+const STAVE_HEIGHT = 40
+const KEY_ONLY_ABOVE_TOP_LINE = 20
+const KEY_ONLY_BELOW_BOTTOM_LINE = 15
+const KEY_ONLY_STAVE_GAP = 50
+const KEY_ONLY_MARGIN_PX = 8
+
 const VEXFLOW_ACCIDENTAL = { natural: '', sharp: '#', flat: 'b' } as const
 const VEXFLOW_SIGN = { natural: 'n', sharp: '#', flat: 'b' } as const
 
@@ -46,19 +57,35 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
 
     const scale = Math.min(width / LOGICAL_WIDTH, MAX_SCALE)
     const drawnWidth = LOGICAL_WIDTH - WIDTH_TRIM_PX / scale
+    // Without a note: the treble's top line and the bass's, and the height, fitted to the music.
+    const margin = KEY_ONLY_MARGIN_PX / scale
+    const trebleTopLine = margin + KEY_ONLY_ABOVE_TOP_LINE
+    const bassTopLine = trebleTopLine + STAVE_HEIGHT + KEY_ONLY_STAVE_GAP
+    const height = !note
+      ? bassTopLine + STAVE_HEIGHT + KEY_ONLY_BELOW_BOTTOM_LINE + margin
+      : single
+        ? SINGLE_STAVE_LOGICAL_HEIGHT
+        : LOGICAL_HEIGHT
     container.replaceChildren()
     const renderer = new Renderer(container, Renderer.Backends.SVG)
-    renderer.resize(drawnWidth * scale, (single ? SINGLE_STAVE_LOGICAL_HEIGHT : LOGICAL_HEIGHT) * scale)
+    renderer.resize(drawnWidth * scale, height * scale)
     const context = renderer.getContext()
     context.scale(scale, scale)
 
     const staveWidth = drawnWidth - 30
-    const staves: Partial<Record<Clef, Stave>> = single && note
-      ? { [note.clef]: new Stave(20, TREBLE_Y, staveWidth).addClef(note.clef) }
-      : {
-          treble: new Stave(20, TREBLE_Y, staveWidth).addClef('treble'),
-          bass: new Stave(20, BASS_Y, staveWidth).addClef('bass'),
+    // A key-only stave's y is its top line (no room above it for ledger lines).
+    const tight = { space_above_staff_ln: 0 }
+    const staves: Partial<Record<Clef, Stave>> = !note
+      ? {
+          treble: new Stave(20, trebleTopLine, staveWidth, tight).addClef('treble'),
+          bass: new Stave(20, bassTopLine, staveWidth, tight).addClef('bass'),
         }
+      : single
+        ? { [note.clef]: new Stave(20, TREBLE_Y, staveWidth).addClef(note.clef) }
+        : {
+            treble: new Stave(20, TREBLE_Y, staveWidth).addClef('treble'),
+            bass: new Stave(20, BASS_Y, staveWidth).addClef('bass'),
+          }
     for (const stave of Object.values(staves)) {
       // VexFlow places the key signature's sharps and flats to suit the stave's clef.
       if (keySignature) stave.addKeySignature(vexflowKey(keySignature))
@@ -82,6 +109,16 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
       if (sign) staveNote.addModifier(new Accidental(VEXFLOW_SIGN[sign]), 0)
       const stave = staves[note.clef]
       if (stave) Formatter.FormatAndDraw(context, stave, [staveNote])
+    } else {
+      // Crop to what was drawn (clefs, brace and key signature), plus the margin above and below.
+      const svg = container.querySelector('svg')
+      const drawn = svg?.getBBox()
+      if (svg && drawn && drawn.height > 0) {
+        const visible = drawn.height + 2 * margin
+        context.setViewBox(0, drawn.y - margin, drawnWidth, visible)
+        svg.setAttribute('height', String(visible * scale))
+        svg.style.height = `${visible * scale}px`
+      }
     }
 
     onDrawn?.()
@@ -92,5 +129,5 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
     : single
       ? `Note on the ${note.clef} stave`
       : 'Note on the grand staff'
-  return <div ref={ref} className="grand-staff" role="img" aria-label={label} />
+  return <div ref={ref} className={note ? 'grand-staff' : 'grand-staff key-only'} role="img" aria-label={label} />
 }

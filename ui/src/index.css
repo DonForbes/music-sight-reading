@@ -373,6 +373,11 @@ select {
   min-height: 200px;
 }
 
+/* A key signature alone is drawn to fit (see GrandStaff), so no extra height below it. */
+.grand-staff.key-only {
+  min-height: 0;
+}
+
 .feedback {
   min-height: 1.5em;
   margin: 0;
