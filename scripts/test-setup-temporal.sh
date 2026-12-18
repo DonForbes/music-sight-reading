@@ -59,8 +59,14 @@ if command in ("service-account create-namespace-scoped", "service-account updat
 if command == "namespace search-attribute":
     if scenario.get("search_attribute") == "FAIL":
         answer("FAIL")
+    if scenario.get("search_attribute") == "EXISTS":
+        # Some cloud extension versions fail like this even with --idempotent.
+        sys.stderr.write("Error: search attribute grade already exists\n")
+        sys.exit(1)
     record()
     sys.exit(0)
+if command == "namespace get":
+    answer(scenario.get("namespace", "FAIL"))
 sys.stderr.write("unexpected: temporal " + " ".join(args) + "\n")
 sys.exit(1)
 FAKE
@@ -205,6 +211,15 @@ check "grade search attribute: created as an Int, a repeat left alone" 0 "ready:
 
 run '{"search_attribute":"FAIL"}' ensure_grade_search_attribute "$NS"
 check "grade search attribute can't be added: stops" 1 "Couldn't add the search attribute grade" ""
+
+run '{"search_attribute":"EXISTS","namespace":{"namespace":{"spec":{"customSearchAttributes":{"grade":"SEARCH_ATTRIBUTE_TYPE_INT"}}}}}' \
+  ensure_grade_search_attribute "$NS"
+check "grade search attribute: 'already exists' despite --idempotent, as an Int: carries on" 0 \
+  "exists:  search attribute grade (Int) in $NS" ""
+
+run '{"search_attribute":"EXISTS","namespace":{"namespace":{"spec":{"customSearchAttributes":{"grade":"SEARCH_ATTRIBUTE_TYPE_KEYWORD"}}}}}' \
+  ensure_grade_search_attribute "$NS"
+check "grade search attribute: exists as another type: stops with the CLI's error" 1 "already exists" ""
 
 # ----- which calls read the CLI's config file -----
 
