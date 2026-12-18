@@ -55,8 +55,10 @@ async def test_new_username_registers_and_signs_in(api: httpx.AsyncClient) -> No
     assert (await api.post("/api/me/tests", json={"utcOffsetMinutes": 5000})).status_code == 422
     summary = await api.get("/api/me/summary")
     assert summary.status_code == 200
+    nothing = {"tests": 0, "questionsAnswered": 0, "accuracy": 0.0, "averageTimeMs": 0.0}
     assert summary.json() == {
-        "tests": 0, "questionsAnswered": 0, "accuracy": 0.0, "averageTimeMs": 0.0,
+        "notes": nothing, "keys": nothing,
+        "sightReading": {"submissions": 0, "averageScore": 0.0, "bestScore": 0.0},
         "currentStreak": 0, "maxStreak": 0, "lastPlayedOn": None,
     }
 

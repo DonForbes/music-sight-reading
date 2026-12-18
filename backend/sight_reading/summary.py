@@ -4,7 +4,17 @@ import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from .models import Granularity, HistoryEntry, HistoryPoint, PracticeSummary, SummaryResponse
+from .models import (
+    GameTotals,
+    Granularity,
+    HistoryEntry,
+    HistoryPoint,
+    HomeSummary,
+    PracticeStreak,
+    PracticeSummary,
+    SightReadingTotals,
+    SummaryResponse,
+)
 
 # Workflow payloads are capped at 2 MB; roll up to weeks well before that.
 WEEKLY_THRESHOLD_BYTES = 1_500_000
@@ -68,9 +78,9 @@ def to_points(entries: list[HistoryEntry]) -> list[HistoryPoint]:
     ]
 
 
-def _advance_streak(summary: PracticeSummary, played_on: date) -> None:
+def _advance_streak(summary: PracticeSummary | PracticeStreak, played_on: date) -> None:
     last = summary.last_played_on
-    # A second test on the same day, or an earlier one after a time-zone change, adds nothing.
+    # A second practice on the same day, or an earlier one after a time-zone change, adds nothing.
     if last is not None and played_on <= last:
         return
     if last is not None and played_on - last == timedelta(days=1):
@@ -79,6 +89,24 @@ def _advance_streak(summary: PracticeSummary, played_on: date) -> None:
         summary.current_streak = 1
     summary.max_streak = max(summary.max_streak, summary.current_streak)
     summary.last_played_on = played_on
+
+
+def record_practice_day(streak: PracticeStreak, at: datetime, utc_offset_minutes: int) -> None:
+    """Counts some practice at `at` (a recorded test or a submitted sight-reading score) towards the
+    streak over every game, on the player's local day."""
+    streak.utc_offset_minutes = utc_offset_minutes
+    _advance_streak(streak, (at + timedelta(minutes=utc_offset_minutes)).date())
+
+
+def streak_from(summary: PracticeSummary) -> PracticeStreak:
+    """The streak over every game for state saved before it existed: Name the Note's streak, the
+    only one there was."""
+    return PracticeStreak(
+        current_streak=summary.current_streak,
+        max_streak=summary.max_streak,
+        last_played_on=summary.last_played_on,
+        utc_offset_minutes=summary.utc_offset_minutes,
+    )
 
 
 def record_test(
@@ -116,18 +144,33 @@ def summary_from_history(entries: list[HistoryEntry]) -> PracticeSummary:
     return summary
 
 
-def summary_view(summary: PracticeSummary, now: datetime) -> SummaryResponse:
-    """The summary as of `now`: the current streak drops to 0 once a whole local day is missed."""
-    today = (now + timedelta(minutes=summary.utc_offset_minutes)).date()
-    last = summary.last_played_on
-    streak_alive = last is not None and today - last <= timedelta(days=1)
+def game_totals(summary: PracticeSummary) -> GameTotals:
     answered = summary.questions_answered
-    return SummaryResponse(
+    return GameTotals(
         tests=summary.tests,
         questions_answered=answered,
         accuracy=summary.correct / answered if answered else 0.0,
         average_time_ms=summary.total_time_ms / answered if answered else 0.0,
-        current_streak=summary.current_streak if streak_alive else 0,
-        max_streak=summary.max_streak,
+    )
+
+
+def summary_view(home: HomeSummary, now: datetime) -> SummaryResponse:
+    """The home screen's summary as of `now`: each game's totals, and the streak over every game,
+    which drops to 0 once a whole local day passes without any practice."""
+    streak = home.streak
+    today = (now + timedelta(minutes=streak.utc_offset_minutes)).date()
+    last = streak.last_played_on
+    streak_alive = last is not None and today - last <= timedelta(days=1)
+    submissions = home.sight_reading_submissions
+    return SummaryResponse(
+        notes=game_totals(home.notes),
+        keys=game_totals(home.keys),
+        sight_reading=SightReadingTotals(
+            submissions=submissions,
+            average_score=home.sight_reading_total_score / submissions if submissions else 0.0,
+            best_score=home.sight_reading_best_score,
+        ),
+        current_streak=streak.current_streak if streak_alive else 0,
+        max_streak=streak.max_streak,
         last_played_on=last,
     )

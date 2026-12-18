@@ -460,6 +460,37 @@ select {
   font-size: 0.875rem;
 }
 
+/* The home screen's History title, with the game it shows picked beside it: Note · Key · Sight
+   Reading, the chosen one in bold. The choices are plain text, not raised buttons. */
+.history-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+.game-picker {
+  color: var(--text-secondary);
+}
+
+.game-pick {
+  min-height: 32px;
+  padding: 0 0.2rem;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.game-pick.on {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.game-pick:hover {
+  color: var(--text-primary);
+}
+
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

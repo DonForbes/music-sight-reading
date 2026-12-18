@@ -188,6 +188,10 @@ cd ui && pnpm lint && pnpm test && pnpm build   # pitch conversion and note-dete
 
 The Ingress uses `ingressClassName: traefik` and sends `/api` to the backend and everything else to the UI. The backend is stateless, so both Deployments can be scaled freely.
 
+## Home screen summary
+
+Once any game has results, the home screen shows **History** with *Note · Key · Sight Reading* beside its title (the selected one in bold): Name the Note and Name the Key show tests taken, average accuracy and average time; Sight Reading shows submissions, average score and best score. **Streaks** count the local days with practice in any game: a recorded Name the Note or Name the Key test, or a submitted sight-reading score (listening without submitting doesn't count). The user's workflow keeps the streak over every game (`streak`; state from before it existed starts from Name the Note's), and `GET /api/me/summary` returns each game's totals and the streak.
+
 ## Name the Key
 
 **Name the key** on the home screen shows a grand staff (treble and bass joined by a brace) with a key signature on both staves, and the player taps the signature among the buttons below.

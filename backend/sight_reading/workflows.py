@@ -29,6 +29,7 @@ with workflow.unsafe.imports_passed_through():
         PasswordRegistration,
         PieceOpened,
         PieceRequest,
+        HomeSummary,
         PracticeSummary,
         Settings,
         SightReadingResult,
@@ -56,7 +57,14 @@ with workflow.unsafe.imports_passed_through():
         PieceResult,
         StartPieceInput,
     )
-    from .summary import record_test, summarise, summary_from_history, to_points
+    from .summary import (
+        record_practice_day,
+        record_test,
+        streak_from,
+        summarise,
+        summary_from_history,
+        to_points,
+    )
 
 RETURNING_USER_WINDOW = timedelta(days=40)
 # Consecutive wrong passwords that lock an account, and for how long.
@@ -106,6 +114,8 @@ class UserWorkflow:
             self._state.settings = self._guest_settings(self._state.settings)
         if self._state.summary is None:
             self._state.summary = summary_from_history(self._state.history)
+        if self._state.streak is None:
+            self._state.streak = streak_from(self._state.summary)
         self._continue_as_new_after_events = input.continue_as_new_after_events
         self._interactions = 0
         self._force_continue_as_new = False
@@ -423,6 +433,8 @@ class UserWorkflow:
             strictness=submission.strictness,
         )
         self._state.sight_reading = [*self._state.sight_reading, result][-MAX_SIGHT_READING_RESULTS:]
+        # Submitting a score counts as a day's practice; listening without submitting doesn't.
+        self._record_practice(result.recorded_at, submission.utc_offset_minutes)
         self._touch()
         return result
 
@@ -472,9 +484,24 @@ class UserWorkflow:
 
     @workflow.query
     def get_summary(self) -> PracticeSummary:
-        """Raw totals; the API judges whether the streak is still alive against the real clock."""
+        """Name the Note's raw totals; the API judges whether a streak is still alive against the real
+        clock."""
         assert self._state.summary is not None
         return self._state.summary
+
+    @workflow.query
+    def get_home_summary(self) -> HomeSummary:
+        """Each game's raw totals and the streak over every game, for the home screen."""
+        assert self._state.summary is not None and self._state.streak is not None
+        scores = [r.score for r in self._state.sight_reading]
+        return HomeSummary(
+            notes=self._state.summary,
+            keys=self._state.key_summary,
+            streak=self._state.streak,
+            sight_reading_submissions=len(scores),
+            sight_reading_total_score=sum(scores),
+            sight_reading_best_score=max(scores, default=0.0),
+        )
 
     @workflow.query
     def get_active_test(self) -> ActiveTest | None:
@@ -568,6 +595,11 @@ class UserWorkflow:
             raise ApplicationError(f"Test {test_id} is not in progress", type="TestNotActive")
         return test
 
+    def _record_practice(self, at: datetime, utc_offset_minutes: int) -> None:
+        """Counts a day's practice in any game towards the streak over every game."""
+        assert self._state.streak is not None
+        record_practice_day(self._state.streak, at, utc_offset_minutes)
+
     def _require_active_key_test(self, test_id: str) -> ActiveKeyTest:
         test = self._state.active_key_test
         if test is None or test.test_id != test_id:
@@ -598,6 +630,7 @@ class UserWorkflow:
             record_test(
                 self._state.key_summary, test.started_at, test.utc_offset_minutes, answered, correct, total_time_ms
             )
+            self._record_practice(test.started_at, test.utc_offset_minutes)
         self._state.active_key_test = None
         return KeyTestResult(
             test_id=test.test_id,
@@ -635,6 +668,7 @@ class UserWorkflow:
             record_test(
                 self._state.summary, test.started_at, test.utc_offset_minutes, answered, correct, total_time_ms
             )
+            self._record_practice(test.started_at, test.utc_offset_minutes)
         self._state.active_test = None
         return TestResult(
             test_id=test.test_id,

@@ -204,9 +204,11 @@ async def test_submitted_scores_show_in_history(stack: Stack) -> None:
         piece = (await user.post("/api/me/tunes/new")).json()
         stack.composer.finish(piece["name"])
         await open_tune(user, piece)
+        # Opening and playing a piece isn't practice for the streak until a score is submitted.
+        assert (await user.get("/api/me/summary")).json()["currentStreak"] == 0
 
         body = {"name": piece["name"], "runId": piece["runId"], "score": 0.62, "noteAccuracy": 0.8,
-                "timingAccuracy": 0.5, "strictness": "strict"}
+                "timingAccuracy": 0.5, "strictness": "strict", "utcOffsetMinutes": 60}
         response = await user.post("/api/me/tunes/score", json=body)
         assert response.status_code == 200, response.text
         saved = response.json()
@@ -214,6 +216,11 @@ async def test_submitted_scores_show_in_history(stack: Stack) -> None:
 
         [result] = (await user.get("/api/me/history")).json()["sightReading"]
         assert (result["name"], result["strictness"], result["timingAccuracy"]) == (piece["name"], "strict", 0.5)
+
+        # The home screen's summary: sight reading's totals, and the submission starts the streak.
+        summary = (await user.get("/api/me/summary")).json()
+        assert summary["sightReading"] == {"submissions": 1, "averageScore": 0.62, "bestScore": 0.62}
+        assert (summary["notes"]["tests"], summary["keys"]["tests"], summary["currentStreak"]) == (0, 0, 1)
 
         # Only the user's own pieces, and scores between 0 and 1.
         assert (await user.post("/api/me/tunes/score", json={**body, "name": "zzz"})).status_code == 409
