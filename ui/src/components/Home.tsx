@@ -81,7 +81,7 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
       </button>
       {hasHistory && (
         <button type="button" className="secondary big" onClick={onHistory}>
-          Historical results summary
+          Results
         </button>
       )}
       <button type="button" className="link" onClick={onLogout}>

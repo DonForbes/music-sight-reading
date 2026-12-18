@@ -234,7 +234,7 @@ export function History({ initialGame, onHome, onPlay, onError }: Props) {
       {game === 'keys' && has.keys && <NoteTests points={keyPoints} />}
       {game === 'sight-reading' && has['sight-reading'] && <SightReadingScores results={sightReading} />}
 
-      <div className="row">
+      <div className="row center">
         <button type="button" className="primary" onClick={onHome}>
           Return to start
         </button>
