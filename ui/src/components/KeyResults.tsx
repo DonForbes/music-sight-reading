@@ -64,7 +64,7 @@ export function KeyResults({ result, choices, onPlay, onHistory }: Props) {
           Play again
         </button>
         <button type="button" className="secondary" onClick={onHistory}>
-          Historical results
+          Results
         </button>
       </div>
     </section>
