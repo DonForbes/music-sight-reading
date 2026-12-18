@@ -20,9 +20,10 @@
   --nav-bg: light-dark(#2e2a6b, #221e52);
   --nav-ink: #ffffff;
   --nav-ink-muted: #cfcbf5;
-  /* Name the Key's answer buttons: the major key's text and its relative minor's. */
-  --key-major: var(--text-primary);
-  --key-minor: var(--text-secondary);
+  /* Name the Key's answer buttons: the major key's text (navy, like the title bar) and its
+     relative minor's (teal). Both at least 5.3:1 against the button in either mode. */
+  --key-major: light-dark(#2e2a6b, #b9b4f7);
+  --key-minor: light-dark(#0f766e, #5fd4c4);
   --radius: 10px;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   line-height: 1.5;
