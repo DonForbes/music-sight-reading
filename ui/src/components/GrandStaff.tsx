@@ -24,10 +24,11 @@ function vexflowKey(key: KeySignature): string {
 }
 
 interface Props {
-  note: Note
+  /** The note to draw; without one, only the staves and key signature are drawn (Name the Key). */
+  note?: Note | null
   /** When set, the note's sharp or flat comes from the key signature unless the note shows its own sign. */
   keySignature?: KeySignature | null
-  /** Called once the note has been drawn, so the answer timer starts when it is visible. */
+  /** Called once the music has been drawn, so the answer timer starts when it is visible. */
   onDrawn?: () => void
 }
 
@@ -37,7 +38,7 @@ interface Props {
  */
 export function GrandStaff({ note, keySignature, onDrawn }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
-  const single = note.clef === 'alto' || note.clef === 'tenor'
+  const single = note?.clef === 'alto' || note?.clef === 'tenor'
 
   useLayoutEffect(() => {
     const container = ref.current
@@ -52,7 +53,7 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
     context.scale(scale, scale)
 
     const staveWidth = drawnWidth - 30
-    const staves: Partial<Record<Clef, Stave>> = single
+    const staves: Partial<Record<Clef, Stave>> = single && note
       ? { [note.clef]: new Stave(20, TREBLE_Y, staveWidth).addClef(note.clef) }
       : {
           treble: new Stave(20, TREBLE_Y, staveWidth).addClef('treble'),
@@ -68,22 +69,28 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
       new StaveConnector(staves.treble, staves.bass).setType('singleLeft').setContext(context).draw()
     }
 
-    const accidental = VEXFLOW_ACCIDENTAL[note.accidental]
-    const staveNote = new StaveNote({
-      clef: note.clef,
-      keys: [`${note.letter.toLowerCase()}${accidental}/${note.octave}`],
-      duration: 'q',
-      auto_stem: true,
-    })
-    // Tests from before accidentals existed drew a sharp or flat on the note whenever there was no key.
-    const sign = note.shownAccidental ?? (keySignature || note.accidental === 'natural' ? null : note.accidental)
-    if (sign) staveNote.addModifier(new Accidental(VEXFLOW_SIGN[sign]), 0)
-    const stave = staves[note.clef]
-    if (stave) Formatter.FormatAndDraw(context, stave, [staveNote])
+    if (note) {
+      const accidental = VEXFLOW_ACCIDENTAL[note.accidental]
+      const staveNote = new StaveNote({
+        clef: note.clef,
+        keys: [`${note.letter.toLowerCase()}${accidental}/${note.octave}`],
+        duration: 'q',
+        auto_stem: true,
+      })
+      // Tests from before accidentals existed drew a sharp or flat on the note whenever there was no key.
+      const sign = note.shownAccidental ?? (keySignature || note.accidental === 'natural' ? null : note.accidental)
+      if (sign) staveNote.addModifier(new Accidental(VEXFLOW_SIGN[sign]), 0)
+      const stave = staves[note.clef]
+      if (stave) Formatter.FormatAndDraw(context, stave, [staveNote])
+    }
 
     onDrawn?.()
   }, [ref, width, note, single, keySignature, onDrawn])
 
-  const label = single ? `Note on the ${note.clef} stave` : 'Note on the grand staff'
+  const label = !note
+    ? 'Key signature on the grand staff'
+    : single
+      ? `Note on the ${note.clef} stave`
+      : 'Note on the grand staff'
   return <div ref={ref} className="grand-staff" role="img" aria-label={label} />
 }

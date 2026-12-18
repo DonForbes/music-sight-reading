@@ -5,6 +5,7 @@ interface Props {
   returningUser: boolean
   hasHistory: boolean
   onPlay: () => void
+  onNameTheKey: () => void
   onSightReading: () => void
   onHistory: () => void
   onLogout: () => void
@@ -13,7 +14,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Home({ returningUser, hasHistory, onPlay, onSightReading, onHistory, onLogout, onError }: Props) {
+export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightReading, onHistory, onLogout, onError }: Props) {
   const [summary, setSummary] = useState<Summary | null>(null)
 
   useEffect(() => {
@@ -71,6 +72,9 @@ export function Home({ returningUser, hasHistory, onPlay, onSightReading, onHist
       )}
       <button type="button" className="primary big" onClick={onPlay}>
         Name the note
+      </button>
+      <button type="button" className="primary big" onClick={onNameTheKey}>
+        Name the key
       </button>
       <button type="button" className="primary big" onClick={onSightReading}>
         Sight Reading

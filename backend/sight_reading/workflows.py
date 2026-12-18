@@ -9,9 +9,15 @@ from temporalio.exceptions import ApplicationError
 with workflow.unsafe.imports_passed_through():
     from .models import (
         AbandonTestRequest,
+        ActiveKeyTest,
         ActiveTest,
+        AnsweredKeyQuestion,
         AnsweredQuestion,
         AnswerResult,
+        KeyAnswerResult,
+        KeyQuestion,
+        KeyTestResult,
+        KeyTestSession,
         Granularity,
         HistoryEntry,
         HistoryResponse,
@@ -29,6 +35,7 @@ with workflow.unsafe.imports_passed_through():
         SightReadingSubmission,
         StartTestRequest,
         SubmitAnswerRequest,
+        SubmitKeyAnswerRequest,
         TestOutcome,
         TestQuestion,
         TestResult,
@@ -37,7 +44,7 @@ with workflow.unsafe.imports_passed_through():
         UserState,
         UserWorkflowInput,
     )
-    from .keys import GRADE_KEYS_PATCH, pick_key_signature
+    from .keys import GRADE_KEYS_PATCH, key_choices, pick_key_questions, pick_key_signature
     from .notes import answer_for, is_correct, pick_notes, recorded_answer
     from .composer_service import (
         PIECE_KEEP_DAYS,
@@ -112,6 +119,7 @@ class UserWorkflow:
             if self._should_continue_as_new():
                 await workflow.wait_condition(workflow.all_handlers_finished)
                 self._state.history = summarise(self._state.history)
+                self._state.key_history = summarise(self._state.key_history)
                 workflow.continue_as_new(
                     UserWorkflowInput(
                         user_name=self._state.user_name,
@@ -137,6 +145,10 @@ class UserWorkflow:
             if self._state.active_test is not None:
                 workflow.logger.info("Question timed out, closing test")
                 self._finish_test(TestOutcome.TIMED_OUT)
+                continue
+            if self._state.active_key_test is not None:
+                workflow.logger.info("Question timed out, closing Name the Key test")
+                self._finish_key_test(TestOutcome.TIMED_OUT)
                 continue
 
             workflow.logger.info("No activity within history retention, closing workflow")
@@ -271,6 +283,75 @@ class UserWorkflow:
                 type="OutOfOrderAnswer",
             )
 
+    # ----- Name the Key -----
+
+    @workflow.update
+    def start_key_test(self, request: StartTestRequest | None = None) -> KeyTestSession:
+        """A Name the Key test at the user's grade, as long as their number of questions."""
+        if self._state.active_key_test is not None:
+            self._finish_key_test(TestOutcome.ABANDONED)
+        settings = self._state.settings
+        self._state.tests_started += 1
+        test = ActiveKeyTest(
+            test_id=f"key-test-{self._state.tests_started}",
+            started_at=workflow.now(),
+            keys=pick_key_questions(settings, workflow.random()),
+            utc_offset_minutes=request.utc_offset_minutes if request else 0,
+        )
+        self._state.active_key_test = test
+        self._touch()
+        return KeyTestSession(
+            test_id=test.test_id,
+            started_at=test.started_at,
+            question_timeout_seconds=settings.question_timeout_seconds,
+            choices=key_choices(settings.grade_level),
+            questions=[KeyQuestion(index=i, key=key) for i, key in enumerate(test.keys)],
+        )
+
+    @workflow.update
+    def submit_key_answer(self, request: SubmitKeyAnswerRequest) -> KeyAnswerResult:
+        test = self._require_active_key_test(request.test_id)
+        key = test.keys[request.question_index]
+        timeout_ms = self._state.settings.question_timeout_seconds * 1000
+        correct = request.fifths == key.fifths
+        test.answers.append(
+            AnsweredKeyQuestion(
+                index=request.question_index,
+                key=key,
+                answer_fifths=request.fifths,
+                correct=correct,
+                elapsed_ms=min(request.elapsed_ms, timeout_ms),
+            )
+        )
+        self._touch()
+        complete = len(test.answers) == len(test.keys)
+        return KeyAnswerResult(
+            question_index=request.question_index,
+            correct=correct,
+            correct_fifths=key.fifths,
+            test_complete=complete,
+            result=self._finish_key_test(TestOutcome.COMPLETED) if complete else None,
+        )
+
+    @submit_key_answer.validator
+    def _validate_submit_key_answer(self, request: SubmitKeyAnswerRequest) -> None:
+        test = self._require_active_key_test(request.test_id)
+        if request.question_index != len(test.answers):
+            raise ApplicationError(
+                f"Expected an answer to question {len(test.answers)}, got {request.question_index}",
+                type="OutOfOrderAnswer",
+            )
+
+    @workflow.update
+    def abandon_key_test(self, request: AbandonTestRequest) -> KeyTestResult:
+        self._require_active_key_test(request.test_id)
+        self._touch()
+        return self._finish_key_test(TestOutcome.ABANDONED)
+
+    @abandon_key_test.validator
+    def _validate_abandon_key_test(self, request: AbandonTestRequest) -> None:
+        self._require_active_key_test(request.test_id)
+
     @workflow.update
     def abandon_test(self, request: AbandonTestRequest) -> TestResult:
         self._require_active_test(request.test_id)
@@ -386,6 +467,7 @@ class UserWorkflow:
             user_name=self._state.user_name,
             points=to_points(self._state.history),
             sight_reading=self._state.sight_reading,
+            key_points=to_points(self._state.key_history),
         )
 
     @workflow.query
@@ -447,7 +529,7 @@ class UserWorkflow:
             and self._state.last_login_at is not None
             and self._state.last_login_at - last_seen <= RETURNING_USER_WINDOW,
             last_seen_at=last_seen,
-            has_history=bool(self._state.history),
+            has_history=bool(self._state.history or self._state.key_history or self._state.sight_reading),
             guest=self._state.guest,
         )
 
@@ -465,7 +547,7 @@ class UserWorkflow:
 
     def _deadline(self) -> datetime:
         assert self._state.last_activity_at is not None
-        if self._state.active_test is not None:
+        if self._state.active_test is not None or self._state.active_key_test is not None:
             wait = timedelta(seconds=self._state.settings.question_timeout_seconds)
         else:
             wait = timedelta(days=self._state.settings.history_retention_days)
@@ -485,6 +567,49 @@ class UserWorkflow:
         if test is None or test.test_id != test_id:
             raise ApplicationError(f"Test {test_id} is not in progress", type="TestNotActive")
         return test
+
+    def _require_active_key_test(self, test_id: str) -> ActiveKeyTest:
+        test = self._state.active_key_test
+        if test is None or test.test_id != test_id:
+            raise ApplicationError(f"Test {test_id} is not in progress", type="TestNotActive")
+        return test
+
+    def _finish_key_test(self, outcome: TestOutcome) -> KeyTestResult:
+        """Closes the Name the Key test and, unless it said nothing useful, records it in key_history."""
+        test = self._state.active_key_test
+        assert test is not None
+        answers = test.answers
+        answered = len(answers)
+        correct = sum(a.correct for a in answers)
+        total_time_ms = sum(a.elapsed_ms for a in answers)
+        # As for Name the Note: a test cut short with one answer or fewer is dropped.
+        recorded = outcome == TestOutcome.COMPLETED or answered > 1
+        if recorded:
+            self._state.key_history.append(
+                HistoryEntry(
+                    period_start=test.started_at,
+                    granularity=Granularity.TEST,
+                    tests=1,
+                    questions_answered=answered,
+                    correct=correct,
+                    total_time_ms=total_time_ms,
+                )
+            )
+            record_test(
+                self._state.key_summary, test.started_at, test.utc_offset_minutes, answered, correct, total_time_ms
+            )
+        self._state.active_key_test = None
+        return KeyTestResult(
+            test_id=test.test_id,
+            started_at=test.started_at,
+            completed_at=workflow.now(),
+            outcome=outcome,
+            total_questions=len(test.keys),
+            questions=answers,
+            accuracy=correct / answered if answered else 0.0,
+            average_time_ms=total_time_ms / answered if answered else 0.0,
+            recorded=recorded,
+        )
 
     def _finish_test(self, outcome: TestOutcome) -> TestResult:
         test = self._state.active_test

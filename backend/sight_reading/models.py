@@ -252,6 +252,78 @@ class PieceView(ApiModel):
     error: str | None = None
 
 
+# ----- Name the Key -----
+#
+# A grand staff shows a key signature; the player taps the signature among those of their grade
+# and below. A signature is shared by a major key and its relative minor, which the stave alone
+# can't tell apart, so the answer is the signature (its fifths), and each button lists its keys.
+
+
+class KeySignatureChoice(ApiModel):
+    """One answer button: a key signature and the keys it is at the player's grade or below."""
+
+    fifths: int  # sharps when positive, flats when negative
+    keys: list[KeySignature]
+
+
+class KeyQuestion(ApiModel):
+    index: int
+    # The key whose signature is shown; any key with the same fifths is the right answer.
+    key: KeySignature
+
+
+class AnsweredKeyQuestion(ApiModel):
+    index: int
+    key: KeySignature
+    answer_fifths: int
+    correct: bool
+    elapsed_ms: int
+
+
+class ActiveKeyTest(ApiModel):
+    test_id: str
+    started_at: datetime
+    keys: list[KeySignature]
+    answers: list[AnsweredKeyQuestion] = []
+    utc_offset_minutes: int = 0
+
+
+class KeyTestSession(ApiModel):
+    test_id: str
+    started_at: datetime
+    question_timeout_seconds: int
+    # The answer buttons, in the order to show them: no signature, then sharps, then flats.
+    choices: list[KeySignatureChoice]
+    questions: list[KeyQuestion]
+
+
+class SubmitKeyAnswerRequest(ApiModel):
+    test_id: str
+    question_index: int
+    fifths: int = Field(ge=-7, le=7)
+    elapsed_ms: int = Field(ge=0)
+
+
+class KeyTestResult(ApiModel):
+    test_id: str
+    started_at: datetime
+    completed_at: datetime
+    outcome: TestOutcome
+    total_questions: int
+    questions: list[AnsweredKeyQuestion]
+    accuracy: float  # 0..1 over the answered questions
+    average_time_ms: float
+    recorded: bool  # False when the test was discarded (one answer or fewer)
+
+
+class KeyAnswerResult(ApiModel):
+    question_index: int
+    correct: bool
+    correct_fifths: int
+    test_complete: bool
+    result: KeyTestResult | None = None
+
+
 class SightReadingSubmission(ApiModel):
     """Input to UserWorkflow.record_sight_reading: how the user played one of their pieces, as the
     UI scored it from listening. Scores are 0 to 1."""
@@ -305,6 +377,11 @@ class UserState(ApiModel):
     # Scored sight-reading performances the user submitted, oldest first (the newest
     # MAX_SIGHT_READING_RESULTS).
     sight_reading: list[SightReadingResult] = []
+    # Name the Key: the test in progress, and its own history and running totals (kept apart from
+    # Name the Note's, so each game's accuracy and speed are charted on their own).
+    active_key_test: ActiveKeyTest | None = None
+    key_history: list[HistoryEntry] = []
+    key_summary: PracticeSummary = PracticeSummary()
 
 
 class UserWorkflowInput(ApiModel):
@@ -400,3 +477,5 @@ class HistoryResponse(ApiModel):
     points: list[HistoryPoint]
     # Submitted sight-reading scores, oldest first.
     sight_reading: list[SightReadingResult] = []
+    # Name the Key tests, as points is for Name the Note.
+    key_points: list[HistoryPoint] = []

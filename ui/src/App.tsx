@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, NetworkError, type AuthConfig, type LoginResult, type Settings, type TestResult } from './api'
+import {
+  api,
+  ApiError,
+  NetworkError,
+  type AuthConfig,
+  type KeyTestResult,
+  type LoginResult,
+  type Settings,
+  type TestResult,
+} from './api'
 import { Game } from './components/Game'
 import { Header } from './components/Header'
-import { History } from './components/History'
+import { History, type HistoryGame } from './components/History'
 import { Home } from './components/Home'
+import { KeyGame } from './components/KeyGame'
+import { KeyResults } from './components/KeyResults'
 import { Login } from './components/Login'
 import { Results } from './components/Results'
 import { SettingsDialog } from './components/SettingsDialog'
@@ -15,7 +26,9 @@ type Screen =
   | { name: 'home' }
   | { name: 'game'; run: number }
   | { name: 'results'; result: TestResult }
-  | { name: 'history' }
+  | { name: 'key-game'; run: number }
+  | { name: 'key-results'; result: KeyTestResult }
+  | { name: 'history'; game?: HistoryGame }
   | { name: 'sight-reading' }
 
 /** Google sign-in failures come back as /?login_error=…; show the message once and tidy the URL. */
@@ -103,6 +116,7 @@ export default function App() {
   const home = () => setScreen({ name: 'home' })
   const play = () => setScreen({ name: 'game', run: Date.now() })
   const history = () => setScreen({ name: 'history' })
+  const playKeys = () => setScreen({ name: 'key-game', run: Date.now() })
   const sightReading = () => setScreen({ name: 'sight-reading' })
 
   return (
@@ -123,6 +137,7 @@ export default function App() {
             returningUser={user.returningUser}
             hasHistory={user.hasHistory}
             onPlay={play}
+            onNameTheKey={playKeys}
             onSightReading={sightReading}
             onHistory={history}
             onLogout={logout}
@@ -149,8 +164,26 @@ export default function App() {
           />
         )}
         {screen.name === 'results' && <Results result={screen.result} onPlay={play} onHistory={history} />}
+        {screen.name === 'key-game' && (
+          <KeyGame
+            key={screen.run}
+            onComplete={(result) => {
+              if (result.recorded) setUser({ ...user, hasHistory: true })
+              setScreen({ name: 'key-results', result })
+            }}
+            onQuit={home}
+            onError={handleError}
+          />
+        )}
+        {screen.name === 'key-results' && (
+          <KeyResults
+            result={screen.result}
+            onPlay={playKeys}
+            onHistory={() => setScreen({ name: 'history', game: 'keys' })}
+          />
+        )}
         {screen.name === 'history' && (
-          <History onHome={home} onPlay={play} onError={handleError} />
+          <History initialGame={screen.game} onHome={home} onPlay={play} onError={handleError} />
         )}
       </main>
       <SettingsDialog

@@ -1,8 +1,9 @@
-"""Key signatures available at each grade, used to decide which notes are sharp or flat."""
+"""Key signatures available at each grade: they decide which notes are sharp or flat in Name the Note,
+and they are the questions and answer buttons of Name the Key."""
 
 from random import Random
 
-from .models import Accidental, KeySignature, Letter, Settings
+from .models import Accidental, KeySignature, KeySignatureChoice, Letter, Settings
 
 SHARP_ORDER: tuple[Letter, ...] = ("F", "C", "G", "D", "A", "E", "B")
 FLAT_ORDER: tuple[Letter, ...] = ("B", "E", "A", "D", "G", "C", "F")
@@ -69,3 +70,42 @@ def accidental_in_key(key: KeySignature, letter: Letter) -> Accidental:
     if letter in FLAT_ORDER[: max(-key.fifths, 0)]:
         return "flat"
     return "natural"
+
+
+# ----- Name the Key -----
+
+
+def keys_up_to(grade: int) -> list[KeySignature]:
+    """Every key of this grade and the grades below it, whatever accidentals the settings ask for."""
+    return [key for g, keys in GRADE_KEYS.items() if g <= grade for key in keys]
+
+
+def _choice_order(fifths: int) -> tuple[int, int]:
+    # No signature first, then one sharp up to five, then one flat up to five.
+    return (0 if fifths == 0 else 1 if fifths > 0 else 2, abs(fifths))
+
+
+def key_choices(grade: int) -> list[KeySignatureChoice]:
+    """The answer buttons: each key signature up to this grade, with the keys it is (major first)."""
+    by_fifths: dict[int, list[KeySignature]] = {}
+    for key in keys_up_to(grade):
+        by_fifths.setdefault(key.fifths, []).append(key)
+    return [
+        KeySignatureChoice(fifths=fifths, keys=sorted(keys, key=lambda k: k.mode != "major"))
+        for fifths, keys in sorted(by_fifths.items(), key=lambda item: _choice_order(item[0]))
+    ]
+
+
+def pick_key_questions(settings: Settings, rng: Random) -> list[KeySignature]:
+    """A key for each question. Every signature of the grade comes up before any repeats, the same
+    signature never comes twice in a row (when there is more than one), and each question shows
+    one of that signature's keys at random."""
+    choices = key_choices(settings.grade_level)
+    questions: list[KeySignature] = []
+    while len(questions) < settings.num_questions:
+        round_ = choices[:]
+        rng.shuffle(round_)
+        if questions and len(round_) > 1 and round_[0].fifths == questions[-1].fifths:
+            round_[0], round_[1] = round_[1], round_[0]
+        questions += [rng.choice(choice.keys) for choice in round_]
+    return questions[: settings.num_questions]

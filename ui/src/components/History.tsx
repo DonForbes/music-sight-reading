@@ -4,6 +4,8 @@ import { STRICTNESS_LABELS } from '../listen/score'
 import { LineChart } from './LineChart'
 
 interface Props {
+  /** The game to open on; by default the first with results. */
+  initialGame?: HistoryGame
   onHome: () => void
   onPlay: () => void
   onError: (error: unknown) => void
@@ -23,6 +25,7 @@ function periodLabel(point: HistoryPoint): string {
   return point.granularity === 'week' ? `Week of ${day}` : day
 }
 
+/** Tests over time (Name the Note or Name the Key): totals, accuracy and speed charts, and a table. */
 function NoteTests({ points }: { points: HistoryPoint[] }) {
   const answered = points.reduce((n, p) => n + p.questionsAnswered, 0)
   const tests = points.reduce((n, p) => n + p.tests, 0)
@@ -150,8 +153,28 @@ function SightReadingScores({ results }: { results: SightReadingResult[] }) {
   )
 }
 
-export function History({ onHome, onPlay, onError }: Props) {
+/** The games History can show, one at a time. */
+export type HistoryGame = 'notes' | 'keys' | 'sight-reading'
+
+const GAME_LABELS: Record<HistoryGame, string> = {
+  notes: 'Name the Note',
+  keys: 'Name the Key',
+  'sight-reading': 'Sight reading',
+}
+
+const EMPTY_MESSAGES: Record<HistoryGame, string> = {
+  notes: 'No Name the Note results yet – finish a test and it will show up here.',
+  keys: 'No Name the Key results yet – finish a test and it will show up here.',
+  'sight-reading': 'No sight-reading scores yet – listen to a piece, then submit its score.',
+}
+
+/**
+ * Results over time for one game at a time, chosen at the top, so each game's tiles, charts and
+ * table fit a phone screen. It opens on `initialGame`, or else the first game with results.
+ */
+export function History({ initialGame, onHome, onPlay, onError }: Props) {
   const [history, setHistory] = useState<HistoryResponse | null>(null)
+  const [chosen, setChosen] = useState<HistoryGame | null>(initialGame ?? null)
 
   useEffect(() => {
     api.history().then(setHistory, onError)
@@ -160,9 +183,15 @@ export function History({ onHome, onPlay, onError }: Props) {
   if (!history) return <p className="muted center">Loading history…</p>
 
   const { points } = history
+  const keyPoints = history.keyPoints ?? []
   const sightReading = history.sightReading ?? []
+  const has: Record<HistoryGame, boolean> = {
+    notes: points.length > 0,
+    keys: keyPoints.length > 0,
+    'sight-reading': sightReading.length > 0,
+  }
 
-  if (points.length === 0 && sightReading.length === 0) {
+  if (!Object.values(has).some(Boolean)) {
     return (
       <section className="screen stack">
         <h2>Historical results</h2>
@@ -176,21 +205,34 @@ export function History({ onHome, onPlay, onError }: Props) {
     )
   }
 
+  const games = Object.keys(GAME_LABELS) as HistoryGame[]
+  const game = chosen ?? games.find((g) => has[g]) ?? 'notes'
+
   return (
     <section className="screen history stack">
       <h2>Historical results</h2>
-      {points.length > 0 && (
-        <>
-          <h3>Note tests</h3>
-          <NoteTests points={points} />
-        </>
-      )}
-      {sightReading.length > 0 && (
-        <>
-          <h3>Sight reading</h3>
-          <SightReadingScores results={sightReading} />
-        </>
-      )}
+      <fieldset className="segmented history-games">
+        <legend className="visually-hidden">Game</legend>
+        <div className="segmented-options">
+          {games.map((value) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="history-game"
+                value={value}
+                checked={game === value}
+                onChange={() => setChosen(value)}
+              />
+              {GAME_LABELS[value]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {!has[game] && <p className="muted">{EMPTY_MESSAGES[game]}</p>}
+      {game === 'notes' && has.notes && <NoteTests points={points} />}
+      {game === 'keys' && has.keys && <NoteTests points={keyPoints} />}
+      {game === 'sight-reading' && has['sight-reading'] && <SightReadingScores results={sightReading} />}
 
       <div className="row">
         <button type="button" className="primary" onClick={onHome}>

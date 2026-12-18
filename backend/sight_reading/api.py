@@ -40,6 +40,9 @@ from .models import (
     AbandonTestRequest,
     Answer,
     AnswerResult,
+    KeyAnswerResult,
+    KeyTestResult,
+    KeyTestSession,
     ApiModel,
     HistoryResponse,
     LoginRequest,
@@ -53,6 +56,7 @@ from .models import (
     SightReadingSubmission,
     StartTestRequest,
     SubmitAnswerRequest,
+    SubmitKeyAnswerRequest,
     SummaryResponse,
     TestResult,
     TestSession,
@@ -560,3 +564,28 @@ async def open_tune(body: OpenTuneBody, user: UserDep, client: ClientDep) -> Pie
 async def submit_score(body: SightReadingSubmission, user: UserDep) -> SightReadingResult:
     """Keeps a scored performance of one of the user's pieces (scored by the UI from listening)."""
     return await user.execute_update(UserWorkflow.record_sight_reading, body)
+
+
+# ----- Name the Key -----
+
+
+@app.post("/api/me/key-tests")
+async def start_key_test(user: UserDep, body: StartTestRequest | None = None) -> KeyTestSession:
+    return await user.execute_update(UserWorkflow.start_key_test, body or StartTestRequest())
+
+
+class KeyAnswerBody(ApiModel):
+    question_index: int = Field(ge=0)
+    fifths: int = Field(ge=-7, le=7)
+    elapsed_ms: int = Field(ge=0)
+
+
+@app.post("/api/me/key-tests/{test_id}/answers")
+async def submit_key_answer(test_id: str, body: KeyAnswerBody, user: UserDep) -> KeyAnswerResult:
+    request = SubmitKeyAnswerRequest(test_id=test_id, **body.model_dump())
+    return await user.execute_update(UserWorkflow.submit_key_answer, request)
+
+
+@app.post("/api/me/key-tests/{test_id}/abandon")
+async def abandon_key_test(test_id: str, user: UserDep) -> KeyTestResult:
+    return await user.execute_update(UserWorkflow.abandon_key_test, AbandonTestRequest(test_id=test_id))
