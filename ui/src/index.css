@@ -109,31 +109,6 @@ button.link {
   text-decoration: underline;
 }
 
-/* Raised look for the main buttons: a lit top edge, a darker bottom edge and a drop shadow
-   that collapses when pressed. Header icons and text links stay flat. */
-button.primary,
-button.secondary,
-.answer {
-  background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.06));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.18),
-    0 2px 4px rgba(0, 0, 0, 0.25);
-  transition:
-    transform 80ms ease,
-    box-shadow 80ms ease;
-}
-
-button.primary:not(:disabled):active,
-button.secondary:not(:disabled):active,
-.answer:not(:disabled):active {
-  transform: translateY(2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    0 1px 1px rgba(0, 0, 0, 0.25);
-}
-
 input,
 select {
   width: 100%;
@@ -415,13 +390,13 @@ select {
 }
 
 .answer.is-correct {
-  background: var(--good);
+  background-color: var(--good);
   color: #ffffff;
   opacity: 1;
 }
 
 .answer.is-wrong {
-  background: var(--bad);
+  background-color: var(--bad);
   color: #ffffff;
   opacity: 1;
 }
@@ -1027,7 +1002,7 @@ dialog.settings::backdrop {
 }
 
 .piece-play:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.12);
 }
 
 .piece-play:disabled {
@@ -1046,7 +1021,7 @@ dialog.settings::backdrop {
 }
 
 .piece-finished:hover {
-  background: var(--nav-ink-muted);
+  background-color: var(--nav-ink-muted);
 }
 
 /* The accent-blue focus ring is hard to see on the indigo bar. */
@@ -1115,5 +1090,63 @@ dialog.settings::backdrop {
   .piece-flash {
     animation-duration: 1.2s;
     animation-timing-function: steps(1, end);
+  }
+}
+
+/* ----- raised buttons -----
+   Every real button looks raised: a sheen from top to bottom, a lit top edge, a darker bottom
+   edge and a drop shadow, all of which sink when it is pressed. Header icons and text links stay
+   flat. This comes last so the buttons' own background colours (set with the background
+   shorthand above) don't wipe the sheen. */
+:root {
+  --raised-sheen: linear-gradient(rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.08));
+  --raised-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.22),
+    0 3px 6px rgba(0, 0, 0, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+  --pressed-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+button.primary,
+button.secondary,
+.answer,
+.tune,
+.piece-play,
+.piece-finished,
+.piece-listen,
+.listen-submit {
+  background-image: var(--raised-sheen);
+  box-shadow: var(--raised-shadow);
+  transition:
+    transform 80ms ease,
+    box-shadow 80ms ease;
+}
+
+button.primary:not(:disabled):active,
+button.secondary:not(:disabled):active,
+.answer:not(:disabled):active,
+.tune:not(:disabled):active,
+.piece-play:not(:disabled):active,
+.piece-finished:not(:disabled):active,
+.piece-listen:not(:disabled):active,
+.listen-submit:not(:disabled):active {
+  transform: translateY(3px);
+  box-shadow: var(--pressed-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.primary,
+  button.secondary,
+  .answer,
+  .tune,
+  .piece-play,
+  .piece-finished,
+  .piece-listen,
+  .listen-submit {
+    transition: none;
   }
 }
