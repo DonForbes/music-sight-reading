@@ -194,7 +194,7 @@ export function History({ initialGame, onHome, onPlay, onError }: Props) {
   if (!Object.values(has).some(Boolean)) {
     return (
       <section className="screen stack">
-        <h2>Historical results</h2>
+        <h2>Results</h2>
         <p className="muted">
           No results yet – finish a test, or submit a score for a sight-reading piece, and it will show up here.
         </p>
@@ -210,7 +210,7 @@ export function History({ initialGame, onHome, onPlay, onError }: Props) {
 
   return (
     <section className="screen history stack">
-      <h2>Historical results</h2>
+      <h2>Results</h2>
       <fieldset className="segmented history-games">
         <legend className="visually-hidden">Game</legend>
         <div className="segmented-options">
