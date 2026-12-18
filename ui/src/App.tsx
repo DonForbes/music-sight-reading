@@ -135,7 +135,6 @@ export default function App() {
       <main className="content">
         {screen.name === 'home' && (
           <Home
-            returningUser={user.returningUser}
             hasHistory={user.hasHistory}
             onPlay={play}
             onNameTheKey={playKeys}

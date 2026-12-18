@@ -460,6 +460,28 @@ select {
   font-size: 0.875rem;
 }
 
+/* The home screen's tiles are a little smaller than elsewhere, so History's three fit side by side
+   on a phone (about 330px inside the box on a 6" screen). */
+.home .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 0.5rem;
+}
+
+.home .tile {
+  padding: 0.5rem;
+}
+
+.home .tile-label {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home .tile-value {
+  font-size: 1.5rem;
+}
+
 /* The home screen's Play box: the three games' buttons, stacked, boxed like History and Streaks. */
 .play-group {
   display: flex;
@@ -470,23 +492,35 @@ select {
 
 /* The home screen's History title, with the game it shows picked beside it: Note · Key · Sight
    Reading, the chosen one in bold. The choices are plain text, not raised buttons. */
-.history-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.75rem;
+.history-group {
+  position: relative;
 }
 
+/* Centred on the top border like the legend, right-aligned, with the page colour behind it so the
+   border breaks around it, and kept above the tiles. A fieldset positions from below its legend,
+   whose middle (0.875rem text on a 1.5 line: 0.65625rem up) is where the border runs. */
 .game-picker {
+  position: absolute;
+  top: -0.65625rem;
+  right: 0.6rem;
+  z-index: 1;
+  transform: translateY(-50%);
+  padding: 0 0.4rem;
+  background: var(--page);
   color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .game-pick {
-  min-height: 32px;
-  padding: 0 0.2rem;
+  min-height: 24px;
+  padding: 2px 0.15rem;
   border: none;
   background: none;
   color: var(--text-secondary);
+  font-size: inherit;
+  line-height: inherit;
   font-weight: 400;
 }
 
