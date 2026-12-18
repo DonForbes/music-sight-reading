@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { api, type GameTotals, type Summary } from '../api'
 
 interface Props {
-  returningUser: boolean
   hasHistory: boolean
   onPlay: () => void
   onNameTheKey: () => void
@@ -35,11 +34,11 @@ function GameTiles({ totals }: { totals: GameTotals }) {
         <span className="tile-value">{totals.tests}</span>
       </div>
       <div className="tile">
-        <span className="tile-label">Average accuracy</span>
+        <span className="tile-label">Av. accuracy</span>
         <span className="tile-value">{percent(totals.accuracy)}</span>
       </div>
       <div className="tile">
-        <span className="tile-label">Average time</span>
+        <span className="tile-label">Av. time</span>
         <span className="tile-value">{(totals.averageTimeMs / 1000).toFixed(1)}s</span>
       </div>
     </div>
@@ -51,7 +50,7 @@ function GameTiles({ totals }: { totals: GameTotals }) {
  * picked beside its title (Note, Key or Sight Reading; it opens on the first with results), and
  * Streaks counts the days with practice in any of them.
  */
-export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightReading, onHistory, onLogout, onError }: Props) {
+export function Home({ hasHistory, onPlay, onNameTheKey, onSightReading, onHistory, onLogout, onError }: Props) {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [chosen, setChosen] = useState<Game | null>(null)
   const game = summary && (chosen ?? GAMES.find((g) => played(summary, g)) ?? null)
@@ -69,28 +68,26 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
 
   return (
     <section className="screen home stack">
-      <p className="muted">{returningUser ? 'Welcome back! Ready for another round?' : 'Welcome! Ready to start?'}</p>
       {summary && game && (
         <>
-          <fieldset className="tile-group">
-            <legend className="history-legend">
-              History
-              <span className="game-picker" role="group" aria-label="Game">
-                {GAMES.map((value, i) => (
-                  <span key={value}>
-                    {i > 0 && <span aria-hidden="true"> · </span>}
-                    <button
-                      type="button"
-                      className={value === game ? 'game-pick on' : 'game-pick'}
-                      aria-pressed={value === game}
-                      onClick={() => setChosen(value)}
-                    >
-                      {GAME_LABELS[value]}
-                    </button>
-                  </span>
-                ))}
-              </span>
-            </legend>
+          <fieldset className="tile-group history-group">
+            <legend>History:</legend>
+            {/* Right-aligned on the box's top border, opposite its title. */}
+            <span className="game-picker" role="group" aria-label="Game">
+              {GAMES.map((value, i) => (
+                <span key={value}>
+                  {i > 0 && <span aria-hidden="true"> · </span>}
+                  <button
+                    type="button"
+                    className={value === game ? 'game-pick on' : 'game-pick'}
+                    aria-pressed={value === game}
+                    onClick={() => setChosen(value)}
+                  >
+                    {GAME_LABELS[value]}
+                  </button>
+                </span>
+              ))}
+            </span>
             {game === 'sight-reading' ? (
               <div className="tiles">
                 <div className="tile">
@@ -98,7 +95,7 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
                   <span className="tile-value">{summary.sightReading.submissions}</span>
                 </div>
                 <div className="tile">
-                  <span className="tile-label">Average score</span>
+                  <span className="tile-label">Av. score</span>
                   <span className="tile-value">{percent(summary.sightReading.averageScore)}</span>
                 </div>
                 <div className="tile">
@@ -111,7 +108,7 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
             )}
           </fieldset>
           <fieldset className="tile-group">
-            <legend>Streaks</legend>
+            <legend>Streaks:</legend>
             <div className="tiles">
               <div className="tile">
                 <span className="tile-label">Current streak</span>
@@ -131,7 +128,7 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
         </>
       )}
       <fieldset className="tile-group play-group">
-        <legend>Play</legend>
+        <legend>Play:</legend>
         <button type="button" className="primary big" onClick={onPlay}>
           Name the note
         </button>
