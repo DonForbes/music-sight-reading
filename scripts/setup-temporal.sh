@@ -430,14 +430,21 @@ ensure_composer_account() {
   ask_for_composer_key "$secret_file" "$key_name"
 }
 # Makes sure the composer's namespace on Temporal Cloud has the Int search attribute `grade`.
-# --idempotent leaves one that already exists alone, and fails if it exists with another type.
+# Some versions of the cloud extension fail with "already exists" even with --idempotent, so when
+# create fails, an existing Int attribute of that name counts as ready; anything else (another type,
+# no access) stops with the CLI's error.
 ensure_grade_search_attribute() {
-  temporal_cli cloud namespace search-attribute create --auto-confirm --namespace "$1" \
-    --name "$GRADE_SEARCH_ATTRIBUTE" --type Int --idempotent >/dev/null || {
+  if output=$(temporal_cli cloud namespace search-attribute create --auto-confirm --namespace "$1" \
+    --name "$GRADE_SEARCH_ATTRIBUTE" --type Int --idempotent 2>&1); then
+    say "ready:   search attribute $GRADE_SEARCH_ATTRIBUTE (Int) in $1"
+  elif temporal_cli cloud namespace get --namespace "$1" -o json 2>/dev/null |
+    grep -q "\"$GRADE_SEARCH_ATTRIBUTE\": *\"SEARCH_ATTRIBUTE_TYPE_INT\""; then
+    say "exists:  search attribute $GRADE_SEARCH_ATTRIBUTE (Int) in $1"
+  else
+    printf '%s\n' "$output" >&2
     say "Couldn't add the search attribute $GRADE_SEARCH_ATTRIBUTE (Int) to $1 (see the error above)."
     exit 1
-  }
-  say "ready:   search attribute $GRADE_SEARCH_ATTRIBUTE (Int) in $1"
+  fi
 }
 
 setup_cloud() {
