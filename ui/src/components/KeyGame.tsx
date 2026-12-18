@@ -139,7 +139,9 @@ export function KeyGame({ onComplete, onQuit, onError }: Props) {
             onClick={() => choose(choice.fifths)}
           >
             {choice.keys.map((key) => (
-              <span key={keySignatureLabel(key)}>{keySignatureLabel(key)}</span>
+              <span key={keySignatureLabel(key)} className={key.mode === 'major' ? 'key-major' : 'key-minor'}>
+                {keySignatureLabel(key)}
+              </span>
             ))}
           </button>
         ))}
