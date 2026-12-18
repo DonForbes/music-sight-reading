@@ -426,7 +426,7 @@ async def get_history(user: UserDep) -> HistoryResponse:
 
 @app.get("/api/me/summary")
 async def get_summary(user: UserDep) -> SummaryResponse:
-    return summary_view(await user.query(UserWorkflow.get_summary), datetime.now(UTC))
+    return summary_view(await user.query(UserWorkflow.get_home_summary), datetime.now(UTC))
 
 
 # ----- sight-reading pieces -----

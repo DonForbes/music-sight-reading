@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from temporalio.client import (
@@ -29,6 +29,8 @@ from sight_reading.models import (
     StartTestRequest,
     SubmitAnswerRequest,
     SubmitKeyAnswerRequest,
+    PracticeSummary,
+    UserState,
     UserWorkflowInput,
 )
 from sight_reading.keys import accidental_in_key
@@ -482,3 +484,41 @@ async def test_name_the_key_history_survives_continue_as_new(client: Client) -> 
     assert (await latest.describe()).run_id != first_run
     [point] = (await latest.query(UserWorkflow.get_history)).key_points
     assert point.tests == 1 and point.accuracy == 1
+
+
+# ----- the streak over every game -----
+
+
+async def test_streak_counts_a_day_of_any_game(env: WorkflowEnvironment, client: Client) -> None:
+    _, handle = await login(client, "satie")
+    await handle.execute_update(UserWorkflow.update_settings, Settings(num_questions=3))
+    # Day 1: Name the Note.
+    await play(handle)
+    # Day 2: Name the Key only.
+    await env.sleep(timedelta(days=1))
+    session = await handle.execute_update(UserWorkflow.start_key_test)
+    for q in session.questions:
+        await key_answer(handle, session.test_id, q.index, q.key.fifths)
+    home = await handle.query(UserWorkflow.get_home_summary)
+    assert (home.streak.current_streak, home.streak.max_streak) == (2, 2)
+    assert (home.notes.tests, home.keys.tests) == (1, 1)
+    # Name the Note's own record of streaks is unchanged by other games.
+    assert (await handle.query(UserWorkflow.get_summary)).current_streak == 1
+
+
+async def test_streak_from_older_state_carries_on(client: Client) -> None:
+    # State saved before the streak over every game existed: it starts from Name the Note's.
+    notes = PracticeSummary(tests=4, current_streak=3, max_streak=5, last_played_on=date(2026, 1, 5))
+    start = WithStartWorkflowOperation(
+        UserWorkflow.run,
+        UserWorkflowInput(user_name="ravel", state=UserState(user_name="ravel", summary=notes)),
+        id="user-ravel",
+        id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING,
+        task_queue=TASK_QUEUE,
+    )
+    await client.execute_update_with_start_workflow(
+        UserWorkflow.login, LoginRequest(user_name="ravel"), start_workflow_operation=start
+    )
+    handle = client.get_workflow_handle_for(UserWorkflow.run, "user-ravel")
+    streak = (await handle.query(UserWorkflow.get_home_summary)).streak
+    assert (streak.current_streak, streak.max_streak, streak.last_played_on) == (3, 5, date(2026, 1, 5))

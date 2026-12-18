@@ -213,15 +213,32 @@ export interface HistoryResponse {
   keyPoints: HistoryPoint[]
 }
 
-export interface Summary {
+/** A test game's totals: Name the Note or Name the Key. */
+export interface GameTotals {
   tests: number
   questionsAnswered: number
   accuracy: number
   averageTimeMs: number
-  /** Consecutive local days with a recorded test; 0 once a whole day is missed. */
+}
+
+export interface SightReadingTotals {
+  submissions: number
+  /** 0 to 1. */
+  averageScore: number
+  /** 0 to 1. */
+  bestScore: number
+}
+
+/** The home screen's summary: each game's totals, and the streak over every game. */
+export interface Summary {
+  notes: GameTotals
+  keys: GameTotals
+  sightReading: SightReadingTotals
+  /** Consecutive local days with any practice (a recorded test, or a submitted sight-reading
+   * score); 0 once a whole day is missed. */
   currentStreak: number
   maxStreak: number
-  /** Local date (YYYY-MM-DD) of the latest recorded test. */
+  /** Local date (YYYY-MM-DD) of the latest practice. */
   lastPlayedOn: string | null
 }
 
@@ -365,7 +382,12 @@ export const api = {
   openTune: (piece: { name: string; runId: string }) =>
     request<Piece>('POST', '/me/tunes/open', { name: piece.name, runId: piece.runId }),
   // Keeps a scored performance of one of the user's pieces.
-  submitScore: (submission: SightReadingSubmission) => request<SightReadingResult>('POST', '/me/tunes/score', submission),
+  // With the time zone, so the submission counts towards the streak on the player's local day.
+  submitScore: (submission: SightReadingSubmission) =>
+    request<SightReadingResult>('POST', '/me/tunes/score', {
+      ...submission,
+      utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    }),
 }
 
 const ACCIDENTAL_SYMBOL: Record<Accidental, string> = { natural: '', sharp: '♯', flat: '♭' }

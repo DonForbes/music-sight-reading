@@ -1,7 +1,16 @@
 from datetime import UTC, date, datetime
 
-from sight_reading.models import Granularity, HistoryEntry, PracticeSummary
-from sight_reading.summary import record_test, summarise, summary_from_history, summary_view
+import pytest
+
+from sight_reading.models import Granularity, HistoryEntry, HomeSummary, PracticeStreak, PracticeSummary
+from sight_reading.summary import (
+    record_practice_day,
+    record_test,
+    streak_from,
+    summarise,
+    summary_from_history,
+    summary_view,
+)
 
 
 def entry(ts: datetime, answered: int, correct: int, time_ms: int, g: Granularity = Granularity.TEST) -> HistoryEntry:
@@ -59,15 +68,48 @@ def test_streak_counts_consecutive_local_days() -> None:
     assert (summary.current_streak, summary.max_streak) == (1, 3)
 
 
+def home(**changes) -> HomeSummary:
+    return HomeSummary(
+        notes=PracticeSummary(tests=2, questions_answered=20, correct=15, total_time_ms=40_000),
+        keys=PracticeSummary(tests=1, questions_answered=10, correct=9, total_time_ms=30_000),
+        streak=PracticeStreak(current_streak=4, max_streak=6, last_played_on=date(2026, 1, 5), utc_offset_minutes=60),
+        sight_reading_submissions=4, sight_reading_total_score=2.6, sight_reading_best_score=0.9,
+    ).model_copy(update=changes)
+
+
+def test_view_gives_each_games_totals() -> None:
+    view = summary_view(home(), datetime(2026, 1, 6, tzinfo=UTC))
+    assert (view.notes.tests, view.notes.accuracy, view.notes.average_time_ms) == (2, 0.75, 2_000)
+    assert (view.keys.tests, view.keys.accuracy, view.keys.average_time_ms) == (1, 0.9, 3_000)
+    assert (view.sight_reading.submissions, view.sight_reading.best_score) == (4, 0.9)
+    assert view.sight_reading.average_score == pytest.approx(0.65)
+    empty = home(notes=PracticeSummary(), keys=PracticeSummary(), sight_reading_submissions=0,
+                 sight_reading_total_score=0.0, sight_reading_best_score=0.0)
+    view = summary_view(empty, datetime(2026, 1, 6, tzinfo=UTC))
+    assert (view.notes.accuracy, view.keys.average_time_ms, view.sight_reading.average_score) == (0.0, 0.0, 0.0)
+
+
 def test_view_drops_the_streak_after_a_missed_day() -> None:
-    summary = PracticeSummary(
-        tests=2, questions_answered=20, correct=15, total_time_ms=40_000,
-        current_streak=4, max_streak=6, last_played_on=date(2026, 1, 5), utc_offset_minutes=60,
+    view = summary_view(home(), datetime(2026, 1, 6, 22, 59, tzinfo=UTC))  # 23:59 on the 6th locally
+    assert (view.current_streak, view.max_streak, view.last_played_on) == (4, 6, date(2026, 1, 5))
+    assert summary_view(home(), datetime(2026, 1, 6, 23, tzinfo=UTC)).current_streak == 0
+
+
+def test_practice_in_any_game_extends_the_streak_on_the_local_day() -> None:
+    streak = PracticeStreak()
+    # 23:30 on the 5th in New York is the 6th in UTC: the local day counts.
+    record_practice_day(streak, datetime(2026, 1, 6, 4, 30, tzinfo=UTC), -300)
+    assert (streak.current_streak, streak.last_played_on) == (1, date(2026, 1, 5))
+    record_practice_day(streak, datetime(2026, 1, 6, 20, tzinfo=UTC), -300)
+    record_practice_day(streak, datetime(2026, 1, 6, 21, tzinfo=UTC), -300)  # the same day again
+    assert (streak.current_streak, streak.max_streak) == (2, 2)
+
+
+def test_streak_starts_from_name_the_notes_for_older_state() -> None:
+    notes = PracticeSummary(current_streak=3, max_streak=5, last_played_on=date(2026, 1, 5), utc_offset_minutes=60)
+    assert streak_from(notes) == PracticeStreak(
+        current_streak=3, max_streak=5, last_played_on=date(2026, 1, 5), utc_offset_minutes=60
     )
-    view = summary_view(summary, datetime(2026, 1, 6, 22, 59, tzinfo=UTC))  # 23:59 on the 6th locally
-    assert (view.accuracy, view.average_time_ms, view.current_streak, view.max_streak) == (0.75, 2_000, 4, 6)
-    assert summary_view(summary, datetime(2026, 1, 6, 23, tzinfo=UTC)).current_streak == 0
-    assert summary_view(PracticeSummary(), datetime(2026, 1, 6, tzinfo=UTC)).accuracy == 0.0
 
 
 def test_summary_is_rebuilt_from_older_history() -> None:

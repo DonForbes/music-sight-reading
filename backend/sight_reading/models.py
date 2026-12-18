@@ -183,12 +183,48 @@ class PracticeSummary(ApiModel):
     utc_offset_minutes: int = 0
 
 
-class SummaryResponse(ApiModel):
+class PracticeStreak(ApiModel):
+    """Consecutive local days with some practice: a recorded Name the Note or Name the Key test, or
+    a submitted sight-reading score. Days follow the player's time zone at their latest practice."""
+
+    current_streak: int = 0
+    max_streak: int = 0
+    last_played_on: date | None = None
+    utc_offset_minutes: int = 0
+
+
+class HomeSummary(ApiModel):
+    """What the home screen shows, as the workflow holds it (UserWorkflow.get_home_summary)."""
+
+    notes: PracticeSummary
+    keys: PracticeSummary
+    streak: PracticeStreak
+    sight_reading_submissions: int = 0
+    # Scores are 0 to 1; the total gives the average.
+    sight_reading_total_score: float = 0.0
+    sight_reading_best_score: float = 0.0
+
+
+class GameTotals(ApiModel):
+    """A test game's totals: Name the Note or Name the Key."""
+
     tests: int
     questions_answered: int
     accuracy: float
     average_time_ms: float
-    current_streak: int  # 0 once a whole day has passed without a test
+
+
+class SightReadingTotals(ApiModel):
+    submissions: int
+    average_score: float  # 0 to 1
+    best_score: float  # 0 to 1
+
+
+class SummaryResponse(ApiModel):
+    notes: GameTotals
+    keys: GameTotals
+    sight_reading: SightReadingTotals
+    current_streak: int  # 0 once a whole local day has passed without any practice
     max_streak: int
     last_played_on: date | None
 
@@ -334,6 +370,8 @@ class SightReadingSubmission(ApiModel):
     note_accuracy: float = Field(ge=0, le=1)
     timing_accuracy: float = Field(ge=0, le=1)
     strictness: Strictness
+    # Minutes east of UTC, so the submission counts towards the streak on the player's local day.
+    utc_offset_minutes: int = Field(default=0, ge=-840, le=840)
 
 
 class SightReadingResult(ApiModel):
@@ -382,6 +420,9 @@ class UserState(ApiModel):
     active_key_test: ActiveKeyTest | None = None
     key_history: list[HistoryEntry] = []
     key_summary: PracticeSummary = PracticeSummary()
+    # The practice streak over every game. None for state saved before it existed: it then starts
+    # from Name the Note's streak (summary), which was the only one.
+    streak: PracticeStreak | None = None
 
 
 class UserWorkflowInput(ApiModel):
