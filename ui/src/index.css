@@ -460,6 +460,14 @@ select {
   font-size: 0.875rem;
 }
 
+/* The home screen's Play box: the three games' buttons, stacked, boxed like History and Streaks. */
+.play-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+
 /* The home screen's History title, with the game it shows picked beside it: Note · Key · Sight
    Reading, the chosen one in bold. The choices are plain text, not raised buttons. */
 .history-legend {
