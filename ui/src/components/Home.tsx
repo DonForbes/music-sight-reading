@@ -130,15 +130,18 @@ export function Home({ returningUser, hasHistory, onPlay, onNameTheKey, onSightR
           </fieldset>
         </>
       )}
-      <button type="button" className="primary big" onClick={onPlay}>
-        Name the note
-      </button>
-      <button type="button" className="primary big" onClick={onNameTheKey}>
-        Name the key
-      </button>
-      <button type="button" className="primary big" onClick={onSightReading}>
-        Sight Reading
-      </button>
+      <fieldset className="tile-group play-group">
+        <legend>Play</legend>
+        <button type="button" className="primary big" onClick={onPlay}>
+          Name the note
+        </button>
+        <button type="button" className="primary big" onClick={onNameTheKey}>
+          Name the key
+        </button>
+        <button type="button" className="primary big" onClick={onSightReading}>
+          Sight Reading
+        </button>
+      </fieldset>
       {hasHistory && (
         <button type="button" className="secondary big" onClick={onHistory}>
           Results
