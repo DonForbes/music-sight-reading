@@ -115,7 +115,7 @@ export function GrandStaff({ note, keySignature, onDrawn }: Props) {
       const drawn = svg?.getBBox()
       if (svg && drawn && drawn.height > 0) {
         const visible = drawn.height + 2 * margin
-        context.setViewBox(0, drawn.y - margin, drawnWidth, visible)
+        svg.setAttribute('viewBox', `0 ${drawn.y - margin} ${drawnWidth} ${visible}`)
         svg.setAttribute('height', String(visible * scale))
         svg.style.height = `${visible * scale}px`
       }
