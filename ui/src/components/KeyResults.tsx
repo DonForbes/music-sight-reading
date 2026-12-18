@@ -1,13 +1,15 @@
-import { keySignatureLabel, signatureSymbol, type KeyTestResult } from '../api'
+import { keysFor, type KeySignatureChoice, type KeyTestResult } from '../api'
 
 interface Props {
   result: KeyTestResult
+  /** The test's answer buttons, to name the keys of each signature. */
+  choices: KeySignatureChoice[]
   onPlay: () => void
   onHistory: () => void
 }
 
-/** The results of a Name the Key test: accuracy, speed, and each signature shown and chosen. */
-export function KeyResults({ result, onPlay, onHistory }: Props) {
+/** The results of a Name the Key test: accuracy, speed, and each key shown and chosen. */
+export function KeyResults({ result, choices, onPlay, onHistory }: Props) {
   return (
     <section className="screen results stack">
       <h2>Results: Name the Key</h2>
@@ -38,10 +40,8 @@ export function KeyResults({ result, onPlay, onHistory }: Props) {
           {result.questions.map((q) => (
             <tr key={q.index}>
               <td>{q.index + 1}</td>
-              <td>
-                {keySignatureLabel(q.key)} <small className="muted">{signatureSymbol(q.key.fifths)}</small>
-              </td>
-              <td>{signatureSymbol(q.answerFifths)}</td>
+              <td>{keysFor(choices, q.key.fifths)}</td>
+              <td>{keysFor(choices, q.answerFifths)}</td>
               <td className="num">{(q.elapsedMs / 1000).toFixed(1)}s</td>
               <td>
                 {q.correct ? (

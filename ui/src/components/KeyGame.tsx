@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api,
   keySignatureLabel,
-  signatureLabel,
-  signatureSymbol,
+  keysFor,
   type KeySignatureChoice,
   type KeyTestResult,
   type KeyTestSession,
@@ -14,7 +13,8 @@ import { GrandStaff } from './GrandStaff'
 const FEEDBACK_MS = 1250
 
 interface Props {
-  onComplete: (result: KeyTestResult) => void
+  /** With the answer buttons, so the results can name the keys of each answer. */
+  onComplete: (result: KeyTestResult, choices: KeySignatureChoice[]) => void
   onQuit: () => void
   onError: (error: unknown) => void
 }
@@ -23,11 +23,6 @@ interface Feedback {
   chosen: number
   correct: boolean
   correctFifths: number
-}
-
-/** The keys a signature is at the player's grade, e.g. "G major · E minor". */
-function choiceKeys(choice: KeySignatureChoice): string {
-  return choice.keys.map(keySignatureLabel).join(' · ')
 }
 
 /**
@@ -82,7 +77,7 @@ export function KeyGame({ onComplete, onQuit, onError }: Props) {
       setFeedback({ chosen: fifths, correct: result.correct, correctFifths: result.correctFifths })
       setTimeout(() => {
         if (result.testComplete && result.result) {
-          onComplete(result.result)
+          onComplete(result.result, session.choices)
           return
         }
         shownAt.current = null
@@ -104,9 +99,8 @@ export function KeyGame({ onComplete, onQuit, onError }: Props) {
   if (!session || !question) return <p className="muted center">Preparing your test…</p>
 
   function message({ correct, correctFifths }: Feedback): string {
-    const right = session!.choices.find((c) => c.fifths === correctFifths)
-    const keys = right ? choiceKeys(right) : keySignatureLabel(question!.key)
-    return correct ? `✓ Correct! ${keys}` : `✗ Not quite – ${signatureLabel(correctFifths).toLowerCase()}: ${keys}`
+    const keys = keysFor(session!.choices, correctFifths) || keySignatureLabel(question!.key)
+    return correct ? `✓ Correct! ${keys}` : `✗ Not quite – it was ${keys}`
   }
 
   function buttonState(fifths: number): string {
@@ -142,11 +136,11 @@ export function KeyGame({ onComplete, onQuit, onError }: Props) {
             type="button"
             className={`answer key-answer ${buttonState(choice.fifths)}`}
             disabled={busy || feedback !== null}
-            aria-label={`${signatureLabel(choice.fifths)}: ${choiceKeys(choice)}`}
             onClick={() => choose(choice.fifths)}
           >
-            <span className="key-answer-signature">{signatureSymbol(choice.fifths)}</span>
-            <span className="key-answer-keys">{choiceKeys(choice)}</span>
+            {choice.keys.map((key) => (
+              <span key={keySignatureLabel(key)}>{keySignatureLabel(key)}</span>
+            ))}
           </button>
         ))}
       </div>

@@ -159,16 +159,10 @@ export interface KeyAnswerResult {
   result: KeyTestResult | null
 }
 
-/** A key signature in words: "No sharps or flats", "1 sharp", "3 flats". */
-export function signatureLabel(fifths: number): string {
-  if (fifths === 0) return 'No sharps or flats'
-  const count = Math.abs(fifths)
-  return `${count} ${fifths > 0 ? 'sharp' : 'flat'}${count === 1 ? '' : 's'}`
-}
-
-/** A key signature in symbols: "♮", "1♯", "3♭". */
-export function signatureSymbol(fifths: number): string {
-  return fifths === 0 ? '♮' : `${Math.abs(fifths)}${fifths > 0 ? '♯' : '♭'}`
+/** The keys a signature is at the player's grade, e.g. "G major · E minor" ("" if it isn't a choice). */
+export function keysFor(choices: KeySignatureChoice[], fifths: number): string {
+  const choice = choices.find((c) => c.fifths === fifths)
+  return choice ? choice.keys.map(keySignatureLabel).join(' · ') : ''
 }
 
 export interface AnswerResult {

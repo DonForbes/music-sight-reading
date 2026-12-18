@@ -417,8 +417,8 @@ select {
   opacity: 1;
 }
 
-/* Name the Key: one button per key signature, two to a row on a phone, showing the signature and
-   the keys it is (e.g. "1♯" over "G major · E minor"). */
+/* Name the Key: one button per key signature, two to a row on a phone, naming the keys it is: the
+   major over its relative minor (e.g. "G major" over "E minor"). */
 .key-answers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
@@ -434,14 +434,8 @@ select {
   padding: 0.35rem 0.4rem;
 }
 
-.key-answer-signature {
-  font-size: 1.15rem;
-  line-height: 1.1;
-}
-
-.key-answer-keys {
-  font-size: 0.78rem;
-  font-weight: 500;
+.key-answer span {
+  font-size: 1rem;
   line-height: 1.2;
 }
 
