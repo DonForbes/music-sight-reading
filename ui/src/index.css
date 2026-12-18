@@ -20,6 +20,9 @@
   --nav-bg: light-dark(#2e2a6b, #221e52);
   --nav-ink: #ffffff;
   --nav-ink-muted: #cfcbf5;
+  /* Name the Key's answer buttons: the major key's text and its relative minor's. */
+  --key-major: var(--text-primary);
+  --key-minor: var(--text-secondary);
   --radius: 10px;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   line-height: 1.5;
@@ -442,6 +445,23 @@ select {
 .key-answer span {
   font-size: 1rem;
   line-height: 1.2;
+}
+
+/* The major in bold over its relative minor; each in its own colour (--key-major, --key-minor). */
+.key-answer .key-major {
+  font-weight: 700;
+  color: var(--key-major);
+}
+
+.key-answer .key-minor {
+  font-weight: 400;
+  color: var(--key-minor);
+}
+
+/* Once answered, the button turns green or red with white text. */
+.key-answer.is-correct span,
+.key-answer.is-wrong span {
+  color: inherit;
 }
 
 /* ----- results & history ----- */
